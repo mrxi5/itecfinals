@@ -1,4 +1,7 @@
-
+const supabaseClient = window.supabase.createClient(
+    window.WATTCH_SUPABASE_URL,
+    window.WATTCH_SUPABASE_ANON_KEY
+);
 const $=id=>document.getElementById(id);
 let users=[], reports=[], current=null, page='dashboard', osView=false, selectedCategory='Water Outage', sim={running:false,time:0,quantum:2,algorithm:'FCFS',gantt:[],log:[]};
 const previews={};
