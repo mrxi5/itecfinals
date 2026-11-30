@@ -254,6 +254,8 @@ async function submitVerification() {
     const verification = { location: $('verifyLocation').value.trim(), ...up, submitted_at: new Date().toISOString(), terms_accepted: true };
     const { error } = await supabaseClient.rpc('submit_verification', { v: verification });
     if (error) throw error;
+    const { data: chk } = await supabaseClient.from('profiles').select('verified').eq('id', current.id).single();
+    if (!chk || !chk.verified) throw new Error('Verification was not saved. Please run the updated schema.sql in Supabase, then try again.');
     current.verification = verification; current.verified = true;
     files = { selfie: null, validId: null };
     alert('Verification submitted. Your account is now verified.');
