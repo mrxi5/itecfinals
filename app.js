@@ -142,17 +142,17 @@ function openApp(next) {
 function render() {
   if (!current) return;
   const nav = isAdmin()
-    ? [['dashboard','⌂','Dashboard'],['manage','▤','Manage Reports'],['realtime','◉','View Realtime Status'],['analysis','▥','View Analysis']]
+    ? [['dashboard','⌂','Dashboard'],['active','✺','View Active Activity'],['manage','▤','Manage Reports'],['realtime','◉','View Realtime Status'],['analysis','▥','View Analysis']]
     : [['dashboard','⌂','Dashboard'],['report','＋','File a Report'],['status','◷','Report Status']];
   if (!isAdmin() && !current.verified) nav.splice(1, 0, ['verification','✓','Verification']);
 
   $('sidebar').innerHTML =
-    `<div class="brand"><div class="drop">💧</div><div><b>WATT-<span>CH</span></b><small>UTILITY INTERRUPTION AND RESTORATION SYSTEM</small></div></div>` +
+    `<div class="brand"><div class="drop">💧</div><div><b>WATT-<span>CH</span></b><small>${isAdmin() ? 'Admin Panel' : 'UTILITY INTERRUPTION AND RESTORATION SYSTEM'}</small></div></div>` +
     nav.map(([id, ic, label]) => `<button class="navbtn ${page === id ? 'active' : ''}" onclick="openApp('${id}')"><span>${ic}</span>${label}</button>`).join('') +
     `<button class="navbtn out" onclick="logout()"><span>↪</span>Logout</button>`;
 
   const views = { dashboard: isAdmin() ? adminDashboard : userDashboard, verification: verificationPage, report: filePage,
-    status: statusPage, manage: managePage, realtime: realtimePage, analysis: analysisPage };
+    status: statusPage, active: activePage, manage: managePage, realtime: realtimePage, analysis: analysisPage };
   (views[page] || (isAdmin() ? adminDashboard : userDashboard))();
 }
 
@@ -184,38 +184,44 @@ function statusOf(cat, b) {
   return reports.some(r => r.category === cat && r.barangay === b && r.status !== 'Restored');
 }
 function adminDashboard() {
-  const pct = cat => Math.round(barangays.filter(b => !statusOf(cat, b)).length / barangays.length * 1000) / 10;
+  const pctB = (c, b) => Math.max(0, 100 - reports.filter(r => r.category === c && r.barangay === b && r.status !== 'Restored').length * 25);
+  const avg = c => (barangays.reduce((t, b) => t + pctB(c, b), 0) / barangays.length).toFixed(1);
+  const lvl = p => p >= 90 ? 'green' : p >= 60 ? 'amber' : 'red';
+  const gauge = (l, c) => `<div class="card gauge"><div class="metric-label">${l}</div><div class="metric big">${avg(c)}%</div>
+    <div class="bar" style="margin-top:12px"><i style="width:${avg(c)}%"></i></div><span class="pill green" style="margin-top:12px">● Active</span></div>`;
   $('main').innerHTML = header('View Active Water and Electricity Activity', 'Current utility status across barangays.') +
-    `<div class="grid two">
-      ${metric('Water Supply Overall Status', pct('Water') + '%', 'Barangays with normal service', 'big')}
-      ${metric('Electricity Supply Overall Status', pct('Electricity') + '%', 'Barangays with normal service', 'big')}
-    </div>
+    `<div class="grid two">${gauge('Water Supply Overall Status', 'Water')}${gauge('Electricity Supply Overall Status', 'Electricity')}</div>
     <div class="grid two mt">
-      ${card('Barangay Status', `<div class="table-wrap"><table style="min-width:0"><thead><tr><th>Barangay</th><th>Water</th><th>Electricity</th></tr></thead><tbody>
-        ${barangays.map(b => `<tr><td>${e(b)}</td>${['Water','Electricity'].map(c => `<td><span class="pill ${statusOf(c, b) ? 'red' : 'green'}">${statusOf(c, b) ? 'Outage' : 'Normal'}</span></td>`).join('')}</tr>`).join('')}
+      ${card('Barangay Status', `<div class="table-wrap"><table style="min-width:0"><thead><tr><th>Barangay</th><th>Water Status</th><th>Electricity Status</th></tr></thead><tbody>
+        ${barangays.map(b => `<tr><td>${e(b)}</td>${['Water', 'Electricity'].map(c => { const p = pctB(c, b); return `<td><span class="pill ${lvl(p)}">${p}%</span></td>`; }).join('')}</tr>`).join('')}
         </tbody></table></div>`)}
       ${card('Live Map', `<div class="map">${barangays.map(b => `<div class="${statusOf('Water', b) || statusOf('Electricity', b) ? 'bad' : ''}">${e(b)}</div>`).join('')}</div>
         <p class="footer-note">Red = active outage reported. Green = normal.</p>`)}
     </div>`;
 }
-
 function verificationPage() {
   const v = current.verification || {};
-  $('main').innerHTML = header('Account Verification', 'To fully access the system, please complete your verification.') +
-    `<div class="card">
-      ${current.verified ? '<div class="notice ok">Your account is verified. You can submit reports.</div>' : ''}
-      <div class="grid three">
-        <div class="field"><label>Location</label>
-          <input id="verifyLocation" value="${e(v.location || '')}" placeholder="Barangay / current location">
-          <button type="button" class="secondary" onclick="detectLocation()">📍 Detect location</button></div>
-        <div class="field"><label>Selfie</label><div class="upload"><img id="selfiePrev" alt=""><b>Upload selfie</b>
-          <input type="file" accept="image/jpeg,image/png,image/webp" onchange="setFile('selfie',this.files[0],'selfiePrev')"></div></div>
-        <div class="field"><label>Valid ID</label><div class="upload"><img id="idPrev" alt=""><b>Upload valid ID</b>
-          <input type="file" accept="image/jpeg,image/png,image/webp" onchange="setFile('validId',this.files[0],'idPrev')"></div></div>
-      </div>
-      <label class="checkline"><input type="checkbox" id="termsCheck"> I agree to the Terms &amp; Conditions and understand my files are stored in a private bucket.</label>
-      <button id="verifyBtn" class="primary" onclick="submitVerification()">Submit Verification</button>
-    </div>`;
+  const up = (id, title, icon, prev, key) => `<div class="card vcard"><h3>${title}</h3><div class="photo"><img id="${prev}" alt=""><span>${icon}</span></div>
+    <input id="${id}" type="file" hidden accept="image/jpeg,image/png,image/webp" onchange="setFile('${key}',this.files[0],'${prev}')">
+    <button type="button" class="secondary" onclick="$('${id}').click()">Upload / Retake</button></div>`;
+  $('main').innerHTML = `<div class="verify-head"><div class="shield">🛡</div><h1>Account Verification</h1>
+    <p>To fully access the system, please complete your verification.</p></div>
+    ${current.verified ? '<div class="notice ok" style="text-align:center">Your account is verified. You can submit reports.</div>' : ''}
+    <div class="grid four verify-grid">
+      <div class="card vcard"><h3>Location</h3><div class="mapbox">📍</div>
+        <input id="verifyLocation" value="${e(v.location || '')}" placeholder="Detect or type your location">
+        <button type="button" class="secondary" onclick="detectLocation()">Detect Location</button></div>
+      ${up('selfieIn', 'Selfie', '🙂', 'selfiePrev', 'selfie')}
+      ${up('idIn', 'Valid ID', '🪪', 'idPrev', 'validId')}
+      <div class="card vcard"><h3>Terms &amp; Conditions</h3><p class="muted small">Please read and accept before submitting.</p>
+        <label class="checkline"><input type="checkbox" id="termsCheck"> I agree to the Terms and Conditions</label>
+        <button type="button" class="text-button" onclick="viewTerms()">View Terms</button></div>
+    </div>
+    <div style="text-align:center;margin-top:20px"><button id="verifyBtn" class="primary" style="padding:14px 60px" onclick="submitVerification()">Submit Verification</button></div>`;
+}
+function viewTerms() {
+  $('modalContent').innerHTML = `<h3 style="margin-bottom:12px">Terms &amp; Conditions</h3><p class="small muted">By submitting verification you confirm the information is accurate, that your selfie and ID belong to you, and that they will be stored in a private bucket and used only to verify your account. False reports may lead to account suspension.</p>`;
+  $('modal').classList.remove('hidden');
 }
 function setFile(k, f, prev) {
   files[k] = f || null;
@@ -254,19 +260,21 @@ async function submitVerification() {
 
 function filePage() {
   $('main').innerHTML = header('File a Report', 'Report a utility interruption in your area.') +
-    (current.verified ? `<div class="card" style="max-width:760px">
+    (current.verified ? `<div class="card" style="max-width:760px;margin:0 auto">
       <div class="choice-row">${[['Water','💧','Water Outage'],['Electricity','⚡','Electricity Outage'],['Fire','🔥','Fire']]
         .map(([c, ic, l]) => `<button type="button" class="choice ${selectedCategory === c ? 'selected' : ''}" onclick="selectedCategory='${c}';filePage()"><b>${ic}</b>${l}</button>`).join('')}</div>
       <div class="formrow">
         <div class="field"><label>Location</label><select id="reportBarangay">${barangays.map(b => `<option>${e(b)}</option>`).join('')}</select></div>
         <div class="field"><label>Landmark</label><input id="reportLandmark" placeholder="Near the school, street, purok"></div></div>
-      <div class="field"><label>Current Outage Duration (hours)</label><input id="reportDuration" type="number" min="0" step="0.5" value="0"></div>
+      <div class="field"><label>Current Outage Duration</label>
+        <div class="formrow"><input id="reportDuration" type="number" min="0" step="0.5" value="2">
+        <select id="reportUnit"><option>Hours</option><option>Days</option></select></div>
+        <small class="muted">(e.g. 2 Hours, 1 Day, 3 Days)</small></div>
       <div class="field"><label>Details</label><textarea id="reportDetails" rows="3" placeholder="Describe the interruption"></textarea></div>
-      <button class="primary" onclick="submitReport()">Submit Report</button></div>`
+      <button class="primary" style="width:100%;padding:14px" onclick="submitReport()">Submit Report</button></div>`
     : `<div class="card"><h3>Verification required</h3><p class="muted small">Verify your account before filing a report.</p>
       <button class="primary" onclick="openApp('verification')">Verify my account</button></div>`);
 }
-
 async function submitReport(isSOS = false, loc = '') {
   if (!current) return;
   if (!isSOS && !current.verified) return alert('Please verify your account first.');
@@ -276,7 +284,7 @@ async function submitReport(isSOS = false, loc = '') {
     category: isSOS ? 'Emergency SOS' : selectedCategory,
     barangay: isSOS ? (loc || 'Location not provided') : $('reportBarangay').value,
     landmark: isSOS ? (loc || 'Emergency SOS') : $('reportLandmark').value.trim(),
-    duration_hours: isSOS ? 0 : Number($('reportDuration').value || 0),
+    duration_hours: isSOS ? 0 : Number($('reportDuration').value || 0) * ($('reportUnit').value === 'Days' ? 24 : 1),
     details: isSOS ? 'Emergency SOS submitted by user.' : $('reportDetails').value.trim(),
     status: 'Received', priority: 'Unassigned', eta_hours: null, sos: !!isSOS
   };
@@ -315,18 +323,33 @@ function statusPage() {
     ${m.length > 1 ? `<div class="card mt" style="max-width:760px"><h3>All my reports</h3>${m.map(x => `<div onclick="selectedReportId='${x.id}';statusPage()" style="cursor:pointer">${reportCard(x)}</div>`).join('')}</div>` : ''}`;
 }
 
+let manageFilter = 'All', selectedManage = null;
+function activePage() {
+  if (!isAdmin()) return openApp('dashboard');
+  const act = reports.filter(r => r.status !== 'Restored');
+  $('main').innerHTML = header('View Active Activity', 'All reports that are still waiting for restoration.') +
+    card('Active reports', act.length ? act.map(reportCard).join('') : '<div class="empty">No active reports.</div>');
+}
+function selectManage(id) { selectedManage = id; managePage(); }
+function setManageFilter(f) { manageFilter = f; managePage(); }
 function managePage() {
   if (!isAdmin()) return openApp('dashboard');
   const sel = (id, opts, val) => `<select id="${id}">${opts.map(x => `<option ${val === x ? 'selected' : ''}>${x}</option>`).join('')}</select>`;
+  const tabs = ['All', 'Water', 'Electricity', 'Fire', 'Emergency SOS'];
+  const list = reports.filter(r => manageFilter === 'All' || r.category === manageFilter);
+  const d = reports.find(r => r.id === selectedManage) || list[0];
   $('main').innerHTML = header('Manage Reports', 'Update status, priority and ETA.') +
-    (reports.length ? `<div class="card table-wrap"><table><thead><tr><th>Report</th><th>User</th><th>Category</th><th>Status</th><th>Priority</th><th>ETA hrs</th><th></th></tr></thead><tbody>
-      ${reports.map(r => `<tr><td>${e(r.report_code)}</td><td>${e(r.user_name)}</td><td>${e(r.category)}</td>
+    `<div class="vtabs">${tabs.map(t => `<button class="${manageFilter === t ? 'on' : ''}" onclick="setManageFilter('${t}')">${t === 'All' ? 'All Reports' : t}</button>`).join('')}</div>` +
+    (list.length ? `<div class="card table-wrap"><table><thead><tr><th>Report</th><th>User</th><th>Category</th><th>Status</th><th>Priority</th><th>ETA hrs</th><th></th></tr></thead><tbody>
+      ${list.map(r => `<tr><td>${e(r.report_code)}</td><td>${e(r.user_name)}</td><td>${e(r.category)}</td>
         <td>${sel('st-' + r.id, ['Received','Queued','In Progress','Restored'], r.status)}</td>
         <td>${sel('pr-' + r.id, ['Unassigned','High','Medium','Low'], r.priority)}</td>
         <td><input class="inline-input" id="eta-${r.id}" type="number" min="0" value="${r.eta_hours ?? ''}"></td>
         <td><div class="actions"><button class="primary" onclick="saveReport('${r.id}')">Save</button>
-        <button class="secondary" onclick="viewReport('${r.id}')">View</button></div></td></tr>`).join('')}
-      </tbody></table></div>` : '<div class="card empty">No reports received.</div>');
+        <button class="secondary" onclick="selectManage('${r.id}')">View</button></div></td></tr>`).join('')}
+      </tbody></table></div>` : '<div class="card empty">No reports in this category.</div>') +
+    (d ? `<div class="grid two mt">${card('Report Details', reportCard(d) + `<p class="small muted">Reporter: ${e(d.user_name)} (${e(d.user_email)})<br>Duration: ${e(d.duration_hours)} hr(s) · Priority: ${e(d.priority)} · ETA: ${d.eta_hours ?? '—'}</p>`)}
+      ${card('Location', `<div class="mapbox" style="height:140px">📍</div><p class="small" style="margin-top:10px"><b>${e(d.barangay)}</b><br><span class="muted">${e(d.landmark)}</span></p>`)}</div>` : '');
 }
 function viewReport(id) {
   const r = reports.find(x => x.id === id); if (!r) return;
@@ -456,20 +479,24 @@ function analysisPage() {
   const now = new Date(), months = [];
   for (let i = 5; i >= 0; i--) { const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
     months.push({ l: d.toLocaleString('en', { month: 'short' }), n: reports.filter(r => { const c = new Date(r.created_at); return c.getMonth() === d.getMonth() && c.getFullYear() === d.getFullYear(); }).length }); }
-  const max = Math.max(1, ...months.map(m => m.n));
+  const max = Math.max(1, ...months.map(m => m.n)), W = 380, H = 170;
+  const pts = months.map((m, i) => [24 + i * (W - 48) / 5, H - 30 - (m.n / max) * (H - 60)]);
+  const line = `<svg viewBox="0 0 ${W} ${H}" style="width:100%"><polyline points="${pts.map(p => p.join(',')).join(' ')}" fill="none" stroke="#38d0f0" stroke-width="3"/>
+    ${pts.map((p, i) => `<circle cx="${p[0]}" cy="${p[1]}" r="4" fill="#5b7bff"/><text x="${p[0]}" y="${H - 8}" fill="#9aa9d6" font-size="10" text-anchor="middle">${months[i].l}</text><text x="${p[0]}" y="${p[1] - 9}" fill="#e8eeff" font-size="10" text-anchor="middle">${months[i].n}</text>`).join('')}</svg>`;
   const byB = barangays.map(b => [b, reports.filter(r => r.barangay === b).length]).sort((a, b) => b[1] - a[1]);
-  const top = byB[0], total = reports.length, cats = ['Water','Electricity','Fire','Emergency SOS'];
+  const total = reports.length, top = byB[0];
+  const cats = ['Water', 'Electricity', 'Fire', 'Emergency SOS'].map(c => [c, reports.filter(r => r.category === c).length]).sort((a, b) => b[1] - a[1]);
+  const open = reports.filter(r => r.status !== 'Restored').length;
   $('main').innerHTML = header('View Analysis', 'Analyze data and get insights.') +
     `<div class="grid two">
-      ${card('Report Frequency (Last 6 Months)', `<div class="chart">${months.map(m => `<div>${m.n}<i style="height:${m.n / max * 100}%"></i>${m.l}</div>`).join('')}</div>`)}
-      ${card('Barangays by Frequent Outages', byB.slice(0, 5).map(([b, n]) => `<div class="statusline"><b style="width:120px">${e(b)}</b><div class="bar" style="flex:1"><i style="width:${total ? Math.round(n / total * 100) : 0}%"></i></div><span>${n}</span></div>`).join(''))}
+      ${card('Report Frequency (Last 6 Months)', line)}
+      ${card('Barangays by Frequent Outages', byB.slice(0, 5).map(([b, n]) => `<div class="statusline"><b style="width:120px">${e(b)}</b><div class="bar" style="flex:1"><i style="width:${total ? Math.round(n / total * 100) : 0}%"></i></div><span>${n}</span></div>`).join('') || '<div class="empty">No data yet.</div>')}
     </div>
     <div class="grid two mt">
-      ${card('Priority Recommendation', top && top[1] ? `<p class="small"><b>${e(top[0])}</b> has the highest number of reports (${top[1]}). Prioritize inspection and restoration here.</p>` : '<div class="empty">Not enough data yet.</div>')}
-      ${card('Report Insights', cats.map(c => { const n = reports.filter(r => r.category === c).length; return `<div class="statusline"><b style="width:120px">${c}</b><div class="bar" style="flex:1"><i style="width:${total ? Math.round(n / total * 100) : 0}%"></i></div><span>${n}</span></div>`; }).join(''))}
+      ${card('Priority Recommendation', top && top[1] ? `<p class="small"><b>${e(top[0])}</b> has the most reports (${top[1]} of ${total}). Prioritize inspection and restoration here.</p>` : '<div class="empty">Not enough data yet.</div>')}
+      ${card('Report Insights', total ? `<ul class="small" style="padding-left:18px;line-height:1.9"><li>${e(cats[0][0])} is the most reported category (${cats[0][1]}).</li><li>${open} report(s) are still open; ${total - open} restored.</li><li>${total} report(s) in total.</li></ul>` : '<div class="empty">No reports yet.</div>')}
     </div>`;
 }
-
 async function sendSOS() {
   if (!current) return alert('Please sign in first.');
   if (!confirm('Send an Emergency SOS now? Use only for urgent emergencies.')) return;
