@@ -1,34 +1,3 @@
--- WATT-CH Supabase setup
--- Run this entire file in Supabase Dashboard > SQL Editor.
-
-create extension if not exists pgcrypto;
-
-create table if not exists public.profiles (
-  id uuid primary key references auth.users(id) on delete cascade,
-  full_name text not null default '',
-  role text not null default 'user' check (role in ('user','admin')) ,
-  verified boolean not null default false,
-  verification jsonb not null default '{}'::jsonb,
-  created_at timestamptz not null default now()
-);
-
-create table if not exists public.reports (
-  id uuid primary key default gen_random_uuid(),
-  report_code text not null unique,
-  user_id uuid not null references auth.users(id) on delete cascade,
-  user_name text not null,
-  user_email text not null,
-  category text not null,
-  barangay text not null,
-  landmark text not null,
-  duration_hours numeric not null default 0 check (duration_hours >= 0),
-  details text not null default '',
-  status text not null default 'Received' check (status in ('Received','Queued','In Progress','Restored')) ,
-  priority text not null default 'Unassigned' check (priority in ('Unassigned','High','Medium','Low')) ,
-  eta_hours numeric null check (eta_hours is null or eta_hours >= 0),
-  sos boolean not null default false,
-  created_at timestamptz not null default now()
-);
 
 create index if not exists reports_created_at_idx on public.reports(created_at desc);
 create index if not exists reports_user_id_idx on public.reports(user_id);
@@ -104,3 +73,47 @@ with check (bucket_id='verification-files' and (storage.foldername(name))[1]=(se
 -- Replace the email below with your actual admin email, then run this separately:
 -- update public.profiles p set role='admin'
 -- from auth.users u where p.id=u.id and u.email='YOUR_ADMIN_EMAIL';
+
+-- Security hardening: a signed-in user may edit their own name/verification data,
+-- but cannot promote themselves to admin or approve their own verification.
+create or replace function public.prevent_profile_privilege_escalation()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  if auth.uid() is not null and auth.uid() = old.id and not public.is_admin() then
+    if new.role is distinct from old.role then
+      raise exception 'Only the system administrator can change account roles.';
+    end if;
+    if new.verified is distinct from old.verified then
+      raise exception 'Only the system administrator can approve account verification.';
+    end if;
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists protect_profile_privileges on public.profiles;
+create trigger protect_profile_privileges
+before update on public.profiles
+for each row execute function public.prevent_profile_privilege_escalation();
+
+drop policy if exists "Admin updates profiles" on public.profiles;
+create policy "Admin updates profiles" on public.profiles for update to authenticated
+using (public.is_admin()) with check (public.is_admin());
+
+-- Allow the SOS feature to create emergency reports with High priority while
+-- keeping ordinary user-submitted reports restricted to Received/Unassigned.
+drop policy if exists "Users create own reports" on public.reports;
+create policy "Users create own reports" on public.reports for insert to authenticated
+with check (
+  user_id = (select auth.uid())
+  and user_email = ((select auth.jwt()) ->> 'email')
+  and (
+    (sos = false and status = 'Received' and priority = 'Unassigned' and eta_hours is null)
+    or
+    (sos = true and category = 'Emergency SOS' and status = 'Received' and priority = 'High' and eta_hours is null)
+  )
+);
