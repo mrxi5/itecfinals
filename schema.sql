@@ -253,3 +253,31 @@ with check (
     bucket_id = 'verification-files'
     and (storage.foldername(name))[1] = (select auth.uid())::text
 );
+
+-- ===== ADDED FOR WATT-CH FIXES (run this whole file again in Supabase SQL editor) =====
+
+-- Lets the app create a missing profile for a user (needed if profile row is absent)
+grant insert on public.profiles to authenticated;
+drop policy if exists "Insert own profile" on public.profiles;
+create policy "Insert own profile" on public.profiles
+for insert to authenticated
+with check (id = (select auth.uid()) and role = 'user' and verified = false);
+
+-- Account verification: saves files info and marks the account verified
+create or replace function public.submit_verification(v jsonb)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+    update public.profiles
+    set verification = v, verified = true
+    where id = (select auth.uid());
+end;
+$$;
+grant execute on function public.submit_verification(jsonb) to authenticated;
+
+-- To make someone an admin (run manually, replace the email):
+-- update public.profiles set role = 'admin'
+-- where id = (select id from auth.users where email = 'admin@example.com');
