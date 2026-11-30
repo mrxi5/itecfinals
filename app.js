@@ -117,8 +117,9 @@ async function loadUserAndOpen(user) {
     current = { ...profile, email: user.email, id: user.id };
     $('auth').classList.add('hidden');
     $('app').classList.remove('hidden');
+    $('app').classList.toggle('user', current.role !== 'admin');
     const name = current.full_name || user.email;
-    $('who').textContent = `Hello, ${name.split(' ')[0]}`;
+    $('who').textContent = isAdmin() ? 'Admin' : `Hello, ${name.split(' ')[0]}`;
     $('avatar').textContent = name[0].toUpperCase();
     $('sosBtn').classList.toggle('hidden', isAdmin());
     await loadReports();
@@ -142,15 +143,16 @@ function openApp(next) {
 
 function render() {
   if (!current) return;
+  updateBell();
   const nav = isAdmin()
-    ? [['dashboard','⌂','Dashboard'],['active','✺','View Active Activity'],['manage','▤','Manage Reports'],['realtime','◉','View Realtime Status'],['analysis','▥','View Analysis']]
-    : [['dashboard','⌂','Dashboard'],['report','＋','File a Report'],['status','◷','Report Status']];
-  if (!isAdmin() && !current.verified) nav.splice(1, 0, ['verification','✓','Verification']);
+    ? [['dashboard','🏠','Dashboard'],['active','⚙️','View Active Activity'],['manage','📋','Manage Reports'],['realtime','🖥','View Realtime Status'],['analysis','📊','View Analysis']]
+    : [['dashboard','🏠','Dashboard'],['report','📄','File a Report'],['status','📊','Report Status']];
+  if (!isAdmin() && !current.verified) nav.splice(1, 0, ['verification','✅','Verification']);
 
   $('sidebar').innerHTML =
     `<div class="brand"><div class="drop">💧</div><div><b>WATT-<span>CH</span></b><small>${isAdmin() ? 'Admin Panel' : 'UTILITY INTERRUPTION AND RESTORATION SYSTEM'}</small></div></div>` +
     nav.map(([id, ic, label]) => `<button class="navbtn ${page === id ? 'active' : ''}" onclick="openApp('${id}')"><span>${ic}</span>${label}</button>`).join('') +
-    `<button class="navbtn out" onclick="logout()"><span>↪</span>Logout</button>`;
+    `<button class="navbtn out" onclick="logout()"><span>🚪</span>Logout</button>`;
 
   const views = { dashboard: isAdmin() ? adminDashboard : userDashboard, verification: verificationPage, report: filePage,
     status: statusPage, active: activePage, manage: managePage, realtime: realtimePage, analysis: analysisPage };
@@ -259,23 +261,38 @@ async function submitVerification() {
   } catch (err) { alert(err.message || 'Verification failed.'); btn.disabled = false; btn.textContent = 'Submit Verification'; }
 }
 
+const LANDMARKS = ['Near the School', 'Near the Church', 'Near the Barangay Hall', 'Near the Market', 'Near the Plaza', 'Near the Hospital', 'Other (type below)'];
+function landmarkChange(v) { $('reportLandmarkOther').classList.toggle('hidden', !v.startsWith('Other')); }
 function filePage() {
-  $('main').innerHTML = header('File a Report', 'Report a utility interruption in your area.') +
-    (current.verified ? `<div class="card" style="max-width:760px;margin:0 auto">
-      <div class="choice-row">${[['Water','💧','Water Outage'],['Electricity','⚡','Electricity Outage'],['Fire','🔥','Fire']]
+  $('main').innerHTML = current.verified ? `<div class="card fr-card">
+      <div class="fr-head"><div class="fr-icon">📄</div><div><h1>File a Report</h1><p class="muted small">Report a utility interruption in your area.</p></div></div>
+      <div class="choice-row">${[['Water', '💧', 'Water Outage'], ['Electricity', '⚡', 'Electricity Outage'], ['Fire', '🔥', 'Fire']]
         .map(([c, ic, l]) => `<button type="button" class="choice ${selectedCategory === c ? 'selected' : ''}" onclick="selectedCategory='${c}';filePage()"><b>${ic}</b>${l}</button>`).join('')}</div>
       <div class="formrow">
-        <div class="field"><label>Location</label><select id="reportBarangay">${barangays.map(b => `<option>${e(b)}</option>`).join('')}</select></div>
-        <div class="field"><label>Landmark</label><input id="reportLandmark" placeholder="Near the school, street, purok"></div></div>
-      <div class="field"><label>Current Outage Duration</label>
-        <div class="formrow"><input id="reportDuration" type="number" min="0" step="0.5" value="2">
-        <select id="reportUnit"><option>Hours</option><option>Days</option></select></div>
-        <small class="muted">(e.g. 2 Hours, 1 Day, 3 Days)</small></div>
-      <div class="field"><label>Details</label><textarea id="reportDetails" rows="3" placeholder="Describe the interruption"></textarea></div>
-      <button class="primary" style="width:100%;padding:14px" onclick="submitReport()">Submit Report</button></div>`
-    : `<div class="card"><h3>Verification required</h3><p class="muted small">Verify your account before filing a report.</p>
-      <button class="primary" onclick="openApp('verification')">Verify my account</button></div>`);
+        <div class="field"><label>📍 Location</label><select id="reportBarangay">${barangays.map(b => `<option>${e(b)}</option>`).join('')}</select></div>
+        <div class="field"><label>🏢 Landmark</label><select id="reportLandmark" onchange="landmarkChange(this.value)">${LANDMARKS.map(l => `<option>${l}</option>`).join('')}</select>
+          <input id="reportLandmarkOther" class="hidden" placeholder="Type the street, purok or landmark"></div></div>
+      <div class="dur"><div class="clock">🕒</div><div><b>Current Outage Duration</b>
+        <div class="formrow" style="margin:10px 0 6px"><input id="reportDuration" type="number" min="0" step="0.5" value="2"><select id="reportUnit"><option>Hours</option><option>Days</option></select></div>
+        <small class="muted">(e.g. 2 Hours, 1 Day, 3 Days)</small></div></div>
+      <div class="field" style="max-width:430px"><label>Details (optional)</label><textarea id="reportDetails" rows="2" placeholder="Describe the interruption"></textarea></div>
+      <div class="mega">📢</div>
+      <button class="pillbtn primary" onclick="submitReport()">✈ Submit Report</button></div>`
+    : header('File a Report', 'Report a utility interruption in your area.') + `<div class="card"><h3>Verification required</h3><p class="muted small">Verify your account before filing a report.</p>
+      <button class="primary" onclick="openApp('verification')">Verify my account</button></div>`;
 }
+
+function updateBell() {
+  const n = isAdmin() ? reports.filter(r => r.status === 'Received').length : 0;
+  $('bellDot').textContent = n; $('bellDot').classList.toggle('hidden', !n);
+}
+function showBell() {
+  const list = isAdmin() ? reports.filter(r => r.status === 'Received').slice(0, 5) : mine().filter(r => r.status !== 'Received').slice(0, 5);
+  $('modalContent').innerHTML = `<h3 style="margin-bottom:12px">🔔 ${isAdmin() ? 'New reports' : 'Status updates'}</h3>` +
+    (list.length ? list.map(reportCard).join('') : '<div class="empty">Nothing new right now.</div>');
+  $('modal').classList.remove('hidden');
+}
+
 async function submitReport(isSOS = false, loc = '') {
   if (!current) return;
   if (!isSOS && !current.verified) return alert('Please verify your account first.');
@@ -284,7 +301,7 @@ async function submitReport(isSOS = false, loc = '') {
     user_id: current.id, user_name: current.full_name || current.email, user_email: current.email,
     category: isSOS ? 'Emergency SOS' : selectedCategory,
     barangay: isSOS ? (loc || 'Location not provided') : $('reportBarangay').value,
-    landmark: isSOS ? (loc || 'Emergency SOS') : $('reportLandmark').value.trim(),
+    landmark: isSOS ? (loc || 'Emergency SOS') : (($('reportLandmark').value.startsWith('Other') ? $('reportLandmarkOther').value : $('reportLandmark').value).trim()),
     duration_hours: isSOS ? 0 : Number($('reportDuration').value || 0) * ($('reportUnit').value === 'Days' ? 24 : 1),
     details: isSOS ? 'Emergency SOS submitted by user.' : $('reportDetails').value.trim(),
     status: 'Received', priority: 'Unassigned', eta_hours: null, sos: !!isSOS
@@ -322,8 +339,7 @@ function statusPage() {
         <span class="small muted">Submitted: ${new Date(r.created_at).toLocaleString()}</span></div>
       <div class="stepper">${steps.map(([s, sub], i) => { const dn = i < idx || (done && i === 2); return `<div class="step ${dn ? 'done' : i === idx ? 'now' : ''}"><i>${dn ? '✓' : ''}</i><b>${s}</b><br><small>${sub}</small></div>`; }).join('')}</div>
       <div class="notice info" style="margin-top:16px">ℹ ${done ? (fire ? 'The fire has been resolved.' : 'Service has been restored.') : `The ${fire ? 'response' : 'restoration'} is currently in progress. Please check again for updates.`}</div>
-      <button class="secondary outline" onclick="openApp('dashboard')">← Back to Dashboard</button></div>
-    ${m.length > 1 ? `<div class="card mt" style="max-width:800px"><h3>All my reports</h3>${m.map(x => `<div onclick="selectedReportId='${x.id}';statusPage()" style="cursor:pointer">${reportCard(x)}</div>`).join('')}</div>` : ''}`;
+      <button class="secondary outline" onclick="openApp('dashboard')">← Back to Dashboard</button></div>`;
 }
 
 let manageFilter = 'All', selectedManage = null, manageView = 'list', manageSearch = '', manageDate = '', managePg = 1;
@@ -348,7 +364,7 @@ function backToList() { manageView = 'list'; managePage(); }
 function managePage() {
   if (!isAdmin()) return openApp('dashboard');
   if (manageView === 'detail') return manageDetail();
-  const tabs = [['All', 'All Reports'], ['High', 'High Priority'], ['Medium', 'Medium Priority'], ['Low', 'Low Priority']];
+  const tabs = [['All', '🔷 All Reports'], ['High', '🔺 High Priority'], ['Medium', '🔶 Medium Priority'], ['Low', '🟢 Low Priority']];
   const q = manageSearch.toLowerCase();
   const list = reports.filter(r => (manageFilter === 'All' || r.priority === manageFilter)
     && (!manageDate || new Date(r.created_at).toLocaleDateString('en-CA') === manageDate)
@@ -362,7 +378,7 @@ function managePage() {
       <input type="text" id="mSearch" placeholder="🔍 Search reports..." value="${e(manageSearch)}" oninput="setManageSearch(this.value)">
       <input type="date" value="${e(manageDate)}" onchange="setManageDate(this.value)" title="Filter by date"></div>` +
     (rows.length ? `<div class="card table-wrap"><table><thead><tr><th>Report ID</th><th>Category</th><th>Location</th><th>Barangay</th><th>Priority</th><th>Duration</th><th>Status</th><th>Actions</th></tr></thead><tbody>
-      ${rows.map(r => `<tr><td>#${e(r.report_code)}</td><td>${e(r.category)}</td><td>${e(r.landmark)}</td><td>${e(r.barangay)}</td>
+      ${rows.map(r => `<tr><td>#${e(r.report_code)}</td><td>${catIcon(r.category)} ${e(r.category)}</td><td>${e(r.landmark)}</td><td>${e(r.barangay)}</td>
         <td><span class="pill ${prCls(r.priority)}">${e(r.priority)}</span></td><td>${e(r.duration_hours)} hrs</td>
         <td><span class="pill ${stCls(r)}">${e(admSt(r))}</span></td>
         <td><button class="secondary" onclick="selectManage('${r.id}')">View</button></td></tr>`).join('')}
@@ -374,27 +390,34 @@ function managePage() {
       : '<div class="card empty">No reports found.</div>');
 }
 
+const catIcon = c => ({ Water: '💧', Electricity: '⚡', Fire: '🔥' }[c] || '🚨');
+let mapScale = 1;
+function mapZoom(d) { mapScale = Math.min(2.2, Math.max(.6, mapScale + d)); $('mapInner').style.transform = `scale(${mapScale})`; }
 function manageDetail() {
   const r = reports.find(x => x.id === selectedManage);
   if (!r) { manageView = 'list'; return managePage(); }
+  mapScale = 1;
   const hist = [{ t: r.created_at, text: 'Report submitted by user' }, ...(Array.isArray(r.history) ? r.history : [])];
   const opt = (arr, val) => arr.map(([v, l]) => `<option value="${v}" ${val === v ? 'selected' : ''}>${l}</option>`).join('');
   const word = r.category === 'Fire' ? 'Resolution' : 'Restoration';
+  const row = (ic, k, v) => `<span>${ic} ${k}</span><b>${v}</b>`;
   $('main').innerHTML = `<button class="secondary" onclick="backToList()">← Back to Reports</button>
     <div class="mdetail mt">
-      ${card('Report Details', `<div class="kv"><span>Report ID</span><b>#${e(r.report_code)}</b><span>Category</span><b>${e(r.category)}</b>
-        <span>Location</span><b>${e(r.landmark)}, ${e(r.barangay)}</b><span>Priority</span><b><span class="pill ${prCls(r.priority)}">${e(r.priority)}</span></b>
-        <span>Duration</span><b>${e(r.duration_hours)} hrs</b><span>Submitted At</span><b>${new Date(r.created_at).toLocaleString()}</b>
-        <span>Status</span><b><span class="pill ${stCls(r)}">${e(admSt(r))}</span></b><span>Description</span><b>${e(r.details || 'No description')}</b></div>`)}
-      ${card('Location Map', `<div class="mapbox" style="height:220px;position:relative">📍<span class="maptag">${e(r.barangay)}</span></div>`)}
-      ${card('Update Report Status', `<div class="field"><label>Estimated ${word}</label><div class="formrow"><input id="dEta" type="number" min="0" step="0.5" value="${r.eta_hours ?? ''}"><select id="dUnit"><option>Hours</option><option>Days</option></select></div></div>
+      ${card(`${catIcon(r.category)} Report Details`, `<div class="kv">
+        ${row('🆔', 'Report ID', '#' + e(r.report_code))}${row('📂', 'Category', catIcon(r.category) + ' ' + e(r.category))}
+        ${row('📍', 'Location', e(r.landmark) + ', ' + e(r.barangay))}${row('⚑', 'Priority', `<span class="pill ${prCls(r.priority)}">${e(r.priority)}</span>`)}
+        ${row('⏱', 'Duration', e(r.duration_hours) + ' hrs')}${row('📅', 'Submitted At', new Date(r.created_at).toLocaleString())}
+        ${row('◉', 'Status', `<span class="pill ${stCls(r)}">${e(admSt(r))}</span>`)}${row('📝', 'Description', e(r.details || 'No description'))}</div>`)}
+      ${card('📍 Location Map', `<div class="mapbox big"><div id="mapInner" class="mapin"><span class="maptag">${e(r.barangay)}<br><small>${e(r.landmark)}</small></span><span class="pin">📍</span></div>
+        <div class="zoom"><button onclick="mapZoom(.25)">+</button><button onclick="mapZoom(-.25)">−</button></div></div>`)}
+      ${card('🕒 Update Report Status', `<div class="field"><label>Estimated ${word}</label><div class="formrow"><input id="dEta" type="number" min="0" step="0.5" value="${r.eta_hours ?? ''}"><select id="dUnit"><option>Hours</option><option>Days</option></select></div></div>
         <div class="field"><label>Priority</label><select id="dPri">${opt(['Unassigned', 'High', 'Medium', 'Low'].map(x => [x, x]), r.priority)}</select></div>
         <div class="field"><label>Current Status</label><select id="dStatus">${opt([['Received', 'Pending'], ['Queued', 'On Hold'], ['In Progress', 'In Progress'], ['Restored', doneWord(r)]], r.status)}</select></div>
-        <div class="field"><label>Admin Notes</label><textarea id="dNotes" rows="3">${e(r.admin_notes || '')}</textarea></div>
-        <button class="primary" style="width:100%;padding:13px" onclick="saveDetail('${r.id}')">Save Changes</button>
-        <div class="note" style="margin-top:12px">This report will be updated automatically once the ${word.toLowerCase()} is completed.</div>`)}
+        <div class="field"><label>Admin Notes</label><textarea id="dNotes" rows="3" placeholder="Notes for the team...">${e(r.admin_notes || '')}</textarea></div>
+        <button class="primary" style="width:100%;padding:13px" onclick="saveDetail('${r.id}')">💾 Save Changes</button>
+        <div class="note" style="margin-top:12px">ℹ This report will be updated automatically once the ${word.toLowerCase()} is completed.</div>`)}
     </div>
-    <div class="mt">${card('Report History', hist.map(h => `<div class="hist">● ${new Date(h.t).toLocaleString()} — ${e(h.text)}</div>`).join(''))}</div>`;
+    <div class="mt">${card('🕘 Report History', hist.map(h => `<div class="hist">● ${new Date(h.t).toLocaleString()} — ${e(h.text)}</div>`).join(''))}</div>`;
 }
 
 async function saveDetail(id) {
