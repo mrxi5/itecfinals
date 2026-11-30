@@ -281,3 +281,7 @@ grant execute on function public.submit_verification(jsonb) to authenticated;
 -- To make someone an admin (run manually, replace the email):
 -- update public.profiles set role = 'admin'
 -- where id = (select id from auth.users where email = 'admin@example.com');
+
+-- Manage Reports detail page: admin notes + report history
+alter table public.reports add column if not exists admin_notes text not null default '';
+alter table public.reports add column if not exists history jsonb not null default '[]'::jsonb;
