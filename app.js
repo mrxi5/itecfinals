@@ -134,6 +134,7 @@ async function loadReports() {
 
 function openApp(next) {
   page = next;
+  if (next === 'manage') manageView = 'list';
   clearInterval(refreshTimer);
   if (isAdmin() && next === 'realtime') refreshTimer = setInterval(async () => { await loadReports(); if (page === 'realtime') render(); }, 20000);
   render();
@@ -301,7 +302,7 @@ async function submitReport(isSOS = false, loc = '') {
 
 function reportCard(r) {
   return `<div class="report-card"><div class="rc-head"><h4>${e(r.category)} · ${e(r.report_code)}</h4>
-    <span class="pill ${r.status === 'Restored' ? 'green' : r.sos ? 'red' : 'amber'}">${e(r.status)}</span></div>
+    <span class="pill ${r.status === 'Restored' ? 'green' : r.sos ? 'red' : 'amber'}">${e(stText(r))}</span></div>
     <p>${e(r.barangay)} · ${e(r.landmark)}</p><p>${new Date(r.created_at).toLocaleString()}</p>
     <p>${e(r.details || 'No additional details')}</p></div>`;
 }
@@ -309,48 +310,107 @@ function reportCard(r) {
 function statusPage() {
   const m = mine();
   const r = m.find(x => x.id === selectedReportId) || m[0];
-  if (!r) { $('main').innerHTML = header('Report Status', 'Track the current status of your reports.') +
-    `<div class="card empty">No reports yet.<br><br><button class="primary" onclick="openApp('report')">File a Report</button></div>`; return; }
-  const idx = r.status === 'Restored' ? 2 : r.status === 'In Progress' ? 1 : 0;
-  const steps = ['Reported', 'In Progress', 'Restoration'];
-  $('main').innerHTML = header('Report Status', 'Track the current status of your reports.') +
-    `<div class="card" style="max-width:760px"><h3>Report #${e(r.report_code)} · ${e(r.category)}</h3>
-      <p class="muted small">Submitted ${new Date(r.created_at).toLocaleString()} · ${e(r.barangay)}, ${e(r.landmark)}</p>
-      <div class="stepper">${steps.map((s, i) => `<div class="step ${i < idx || r.status === 'Restored' ? 'done' : i === idx ? 'now' : ''}"><i>${i < idx || r.status === 'Restored' ? '✓' : i + 1}</i>${s}</div>`).join('')}</div>
-      <p class="small" style="margin-top:14px">${r.eta_hours != null ? `Estimated restoration: ${e(r.eta_hours)} hour(s).` : 'Estimated restoration time is not yet available.'}</p>
-      <div class="notice ok" style="margin-top:12px">${r.status === 'Restored' ? 'Service has been restored.' : 'Your report is being processed. Please check again for updates.'}</div>
-      <button class="secondary" onclick="openApp('dashboard')">Back to Dashboard</button></div>
-    ${m.length > 1 ? `<div class="card mt" style="max-width:760px"><h3>All my reports</h3>${m.map(x => `<div onclick="selectedReportId='${x.id}';statusPage()" style="cursor:pointer">${reportCard(x)}</div>`).join('')}</div>` : ''}`;
+  const head = header('Report Status', 'Track the current status of your reports.');
+  if (!r) { $('main').innerHTML = head + `<div class="card empty">No reports yet.<br><br><button class="primary" onclick="openApp('report')">File a Report</button></div>`; return; }
+  const fire = r.category === 'Fire', done = r.status === 'Restored';
+  const idx = done ? 2 : r.status === 'In Progress' ? 1 : 0;
+  const steps = [['Reported', ''], ['In Progress', r.eta_hours != null && !done ? `(Estimated: ${e(r.eta_hours)} hr)` : ''], [fire ? 'Resolved' : 'Restoration', done ? '(Done)' : '(Pending)']];
+  const icon = { Water: '💧', Electricity: '⚡', Fire: '🔥' }[r.category] || '⚠';
+  const label = ['Water', 'Electricity'].includes(r.category) ? r.category + ' Outage' : r.category;
+  $('main').innerHTML = head + `<div class="card" style="max-width:800px">
+      <div class="rs-head"><div><b style="font-size:15px">${icon} Report #${e(r.report_code)}</b><br><span class="cat ${catCls(r.category)}">${e(label)}</span></div>
+        <span class="small muted">Submitted: ${new Date(r.created_at).toLocaleString()}</span></div>
+      <div class="stepper">${steps.map(([s, sub], i) => { const dn = i < idx || (done && i === 2); return `<div class="step ${dn ? 'done' : i === idx ? 'now' : ''}"><i>${dn ? '✓' : ''}</i><b>${s}</b><br><small>${sub}</small></div>`; }).join('')}</div>
+      <div class="notice info" style="margin-top:16px">ℹ ${done ? (fire ? 'The fire has been resolved.' : 'Service has been restored.') : `The ${fire ? 'response' : 'restoration'} is currently in progress. Please check again for updates.`}</div>
+      <button class="secondary outline" onclick="openApp('dashboard')">← Back to Dashboard</button></div>
+    ${m.length > 1 ? `<div class="card mt" style="max-width:800px"><h3>All my reports</h3>${m.map(x => `<div onclick="selectedReportId='${x.id}';statusPage()" style="cursor:pointer">${reportCard(x)}</div>`).join('')}</div>` : ''}`;
 }
 
-let manageFilter = 'All', selectedManage = null;
+let manageFilter = 'All', selectedManage = null, manageView = 'list', manageSearch = '', manageDate = '', managePg = 1;
+const PER_PAGE = 5;
+const admSt = r => ({ Received: 'Pending', Queued: 'On Hold', 'In Progress': 'In Progress', Restored: doneWord(r) }[r.status] || r.status);
+const stCls = r => r.status === 'Restored' ? 'green' : r.status === 'Received' ? 'amber' : r.status === 'Queued' ? '' : 'blue';
+const prCls = p => ({ High: 'red', Medium: 'amber', Low: 'green' }[p] || '');
+
 function activePage() {
   if (!isAdmin()) return openApp('dashboard');
   const act = reports.filter(r => r.status !== 'Restored');
   $('main').innerHTML = header('View Active Activity', 'All reports that are still waiting for restoration.') +
     card('Active reports', act.length ? act.map(reportCard).join('') : '<div class="empty">No active reports.</div>');
 }
-function selectManage(id) { selectedManage = id; managePage(); }
-function setManageFilter(f) { manageFilter = f; managePage(); }
+function setManageFilter(f) { manageFilter = f; managePg = 1; managePage(); }
+function setManageSearch(v) { manageSearch = v; managePg = 1; managePage(); const i = $('mSearch'); i.focus(); i.setSelectionRange(v.length, v.length); }
+function setManageDate(v) { manageDate = v; managePg = 1; managePage(); }
+function gotoPg(n) { managePg = n; managePage(); }
+function selectManage(id) { selectedManage = id; manageView = 'detail'; managePage(); }
+function backToList() { manageView = 'list'; managePage(); }
+
 function managePage() {
   if (!isAdmin()) return openApp('dashboard');
-  const sel = (id, opts, val) => `<select id="${id}">${opts.map(x => `<option ${val === x ? 'selected' : ''}>${x}</option>`).join('')}</select>`;
-  const tabs = ['All', 'Water', 'Electricity', 'Fire', 'Emergency SOS'];
-  const list = reports.filter(r => manageFilter === 'All' || r.category === manageFilter);
-  const d = reports.find(r => r.id === selectedManage) || list[0];
-  $('main').innerHTML = header('Manage Reports', 'Update status, priority and ETA.') +
-    `<div class="vtabs">${tabs.map(t => `<button class="${manageFilter === t ? 'on' : ''}" onclick="setManageFilter('${t}')">${t === 'All' ? 'All Reports' : t}</button>`).join('')}</div>` +
-    (list.length ? `<div class="card table-wrap"><table><thead><tr><th>Report</th><th>User</th><th>Category</th><th>Status</th><th>Priority</th><th>ETA hrs</th><th></th></tr></thead><tbody>
-      ${list.map(r => `<tr><td>${e(r.report_code)}</td><td>${e(r.user_name)}</td><td>${e(r.category)}</td>
-        <td>${sel('st-' + r.id, ['Received','Queued','In Progress','Restored'], r.status)}</td>
-        <td>${sel('pr-' + r.id, ['Unassigned','High','Medium','Low'], r.priority)}</td>
-        <td><input class="inline-input" id="eta-${r.id}" type="number" min="0" value="${r.eta_hours ?? ''}"></td>
-        <td><div class="actions"><button class="primary" onclick="saveReport('${r.id}')">Save</button>
-        <button class="secondary" onclick="selectManage('${r.id}')">View</button></div></td></tr>`).join('')}
-      </tbody></table></div>` : '<div class="card empty">No reports in this category.</div>') +
-    (d ? `<div class="grid two mt">${card('Report Details', reportCard(d) + `<p class="small muted">Reporter: ${e(d.user_name)} (${e(d.user_email)})<br>Duration: ${e(d.duration_hours)} hr(s) · Priority: ${e(d.priority)} · ETA: ${d.eta_hours ?? '—'}</p>`)}
-      ${card('Location', `<div class="mapbox" style="height:140px">📍</div><p class="small" style="margin-top:10px"><b>${e(d.barangay)}</b><br><span class="muted">${e(d.landmark)}</span></p>`)}</div>` : '');
+  if (manageView === 'detail') return manageDetail();
+  const tabs = [['All', 'All Reports'], ['High', 'High Priority'], ['Medium', 'Medium Priority'], ['Low', 'Low Priority']];
+  const q = manageSearch.toLowerCase();
+  const list = reports.filter(r => (manageFilter === 'All' || r.priority === manageFilter)
+    && (!manageDate || new Date(r.created_at).toLocaleDateString('en-CA') === manageDate)
+    && (!q || [r.report_code, r.category, r.barangay, r.landmark, r.user_name].join(' ').toLowerCase().includes(q)));
+  const pages = Math.max(1, Math.ceil(list.length / PER_PAGE));
+  managePg = Math.min(managePg, pages);
+  const rows = list.slice((managePg - 1) * PER_PAGE, managePg * PER_PAGE);
+  const from = list.length ? (managePg - 1) * PER_PAGE + 1 : 0;
+  $('main').innerHTML = header('Manage Reports', 'Review and update utility reports from users.') +
+    `<div class="mtools"><div class="vtabs" style="margin:0">${tabs.map(([k, l]) => `<button class="${manageFilter === k ? 'on' : ''}" onclick="setManageFilter('${k}')">${l}</button>`).join('')}</div>
+      <input type="text" id="mSearch" placeholder="🔍 Search reports..." value="${e(manageSearch)}" oninput="setManageSearch(this.value)">
+      <input type="date" value="${e(manageDate)}" onchange="setManageDate(this.value)" title="Filter by date"></div>` +
+    (rows.length ? `<div class="card table-wrap"><table><thead><tr><th>Report ID</th><th>Category</th><th>Location</th><th>Barangay</th><th>Priority</th><th>Duration</th><th>Status</th><th>Actions</th></tr></thead><tbody>
+      ${rows.map(r => `<tr><td>#${e(r.report_code)}</td><td>${e(r.category)}</td><td>${e(r.landmark)}</td><td>${e(r.barangay)}</td>
+        <td><span class="pill ${prCls(r.priority)}">${e(r.priority)}</span></td><td>${e(r.duration_hours)} hrs</td>
+        <td><span class="pill ${stCls(r)}">${e(admSt(r))}</span></td>
+        <td><button class="secondary" onclick="selectManage('${r.id}')">View</button></td></tr>`).join('')}
+      </tbody></table>
+      <div class="pager"><span>Showing ${from}–${from + rows.length - 1} of ${list.length} reports</span>
+        <div class="actions"><button class="secondary" ${managePg <= 1 ? 'disabled' : ''} onclick="gotoPg(${managePg - 1})">‹</button>
+        <span class="pill">${managePg} / ${pages}</span>
+        <button class="secondary" ${managePg >= pages ? 'disabled' : ''} onclick="gotoPg(${managePg + 1})">›</button></div></div></div>`
+      : '<div class="card empty">No reports found.</div>');
 }
+
+function manageDetail() {
+  const r = reports.find(x => x.id === selectedManage);
+  if (!r) { manageView = 'list'; return managePage(); }
+  const hist = [{ t: r.created_at, text: 'Report submitted by user' }, ...(Array.isArray(r.history) ? r.history : [])];
+  const opt = (arr, val) => arr.map(([v, l]) => `<option value="${v}" ${val === v ? 'selected' : ''}>${l}</option>`).join('');
+  const word = r.category === 'Fire' ? 'Resolution' : 'Restoration';
+  $('main').innerHTML = `<button class="secondary" onclick="backToList()">← Back to Reports</button>
+    <div class="mdetail mt">
+      ${card('Report Details', `<div class="kv"><span>Report ID</span><b>#${e(r.report_code)}</b><span>Category</span><b>${e(r.category)}</b>
+        <span>Location</span><b>${e(r.landmark)}, ${e(r.barangay)}</b><span>Priority</span><b><span class="pill ${prCls(r.priority)}">${e(r.priority)}</span></b>
+        <span>Duration</span><b>${e(r.duration_hours)} hrs</b><span>Submitted At</span><b>${new Date(r.created_at).toLocaleString()}</b>
+        <span>Status</span><b><span class="pill ${stCls(r)}">${e(admSt(r))}</span></b><span>Description</span><b>${e(r.details || 'No description')}</b></div>`)}
+      ${card('Location Map', `<div class="mapbox" style="height:220px;position:relative">📍<span class="maptag">${e(r.barangay)}</span></div>`)}
+      ${card('Update Report Status', `<div class="field"><label>Estimated ${word}</label><div class="formrow"><input id="dEta" type="number" min="0" step="0.5" value="${r.eta_hours ?? ''}"><select id="dUnit"><option>Hours</option><option>Days</option></select></div></div>
+        <div class="field"><label>Priority</label><select id="dPri">${opt(['Unassigned', 'High', 'Medium', 'Low'].map(x => [x, x]), r.priority)}</select></div>
+        <div class="field"><label>Current Status</label><select id="dStatus">${opt([['Received', 'Pending'], ['Queued', 'On Hold'], ['In Progress', 'In Progress'], ['Restored', doneWord(r)]], r.status)}</select></div>
+        <div class="field"><label>Admin Notes</label><textarea id="dNotes" rows="3">${e(r.admin_notes || '')}</textarea></div>
+        <button class="primary" style="width:100%;padding:13px" onclick="saveDetail('${r.id}')">Save Changes</button>
+        <div class="note" style="margin-top:12px">This report will be updated automatically once the ${word.toLowerCase()} is completed.</div>`)}
+    </div>
+    <div class="mt">${card('Report History', hist.map(h => `<div class="hist">● ${new Date(h.t).toLocaleString()} — ${e(h.text)}</div>`).join(''))}</div>`;
+}
+
+async function saveDetail(id) {
+  const r = reports.find(x => x.id === id), n = $('dEta').value, status = $('dStatus').value;
+  const labels = { Received: 'Pending', Queued: 'On Hold', 'In Progress': 'In Progress', Restored: doneWord(r) };
+  const entry = { t: new Date().toISOString(), text: status !== r.status ? `Status updated to ${labels[status]} by Admin` : 'Report details updated by Admin' };
+  const { error } = await supabaseClient.from('reports').update({
+    status, priority: $('dPri').value,
+    eta_hours: n === '' ? null : Number(n) * ($('dUnit').value === 'Days' ? 24 : 1),
+    admin_notes: $('dNotes').value.trim(),
+    history: [...(Array.isArray(r.history) ? r.history : []), entry]
+  }).eq('id', id);
+  if (error) return alert(/admin_notes|history/.test(error.message) ? 'Please run the updated schema.sql in Supabase first (it adds the notes and history columns).' : error.message);
+  await loadReports(); alert('Changes saved.'); managePage();
+}
+
 function viewReport(id) {
   const r = reports.find(x => x.id === id); if (!r) return;
   $('modalContent').innerHTML = `<h3 style="margin-bottom:12px">Report Details</h3>` + reportCard(r) +
@@ -369,6 +429,9 @@ async function saveReport(id) {
 const TASKS = [['review','Review Report'],['check','Check Location'],['crew','Assign Crew'],['update','Update Status']];
 const sim = { steps: 0, handovers: 0 };
 const taskDone = {};
+const doneWord = r => r.category === 'Fire' ? 'Resolved' : 'Restored';
+const stText = r => r.status === 'Restored' ? doneWord(r) : r.status;
+const hhmm = d => new Date(d).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 const urg = p => ({ High: 1, Medium: 2, Low: 3 }[p] || 3);
 const stLabel = s => ({ Received: 'In Queue', Queued: 'On Hold', 'In Progress': 'In Progress', Restored: 'Resolved' }[s] || s);
 const catCls = c => c === 'Water' ? 'water' : c === 'Electricity' ? 'elec' : 'fire';
@@ -379,7 +442,7 @@ function taskCard(r) {
   return `<div class="task"><div class="task-top">
     <span class="cat ${catCls(r.category)}">${e(r.category.toUpperCase())}</span>
     <b>${e(r.report_code)} • ${e(r.barangay)}</b>
-    <span class="muted">Reported by ${e(r.user_name)} • Urgency ${urg(r.priority)}</span>
+    <span class="muted">Reported by ${e(r.user_name)} • Urgency ${urg(r.priority)} • ${hhmm(r.created_at)}</span>
     <span class="pill ${r.status === 'Restored' ? 'green' : r.status === 'Queued' ? 'amber' : ''}" style="margin-left:auto">${stLabel(r.status)}</span></div>
     <div class="task-btns">
       ${TASKS.map(([k, l]) => `<button class="tpill ${d[k] ? 'done' : ''}" onclick="taskAct('${r.id}','${k}')">${d[k] ? '✓ ' : '· '}${l}</button>`).join('')}
@@ -405,7 +468,7 @@ function realtimePage() {
     const log = [`<span class="green">WATT-CH OS :: UTILITY RESPONSE KERNEL — ONLINE</span>`,
       `[PROCESS] ${reports.length} report process(es) loaded`, `[READY] ${waiting.length} report(s) queued`,
       `[RUNNING] ${run.length} report(s) in progress`, `[TERMINATED] ${done.length} report(s) restored`,
-      ...act.slice(0, 8).map(r => `[${e(r.status.toUpperCase())}] ${e(r.report_code)} · ${e(r.category)} · ${e(r.barangay)} · ${e(r.priority)}`)];
+      ...act.slice(0, 8).map(r => `[${e(stText(r).toUpperCase())}] ${e(r.report_code)} · ${e(r.category)} · ${e(r.barangay)} · ${e(r.priority)}`)];
     body = `<div class="grid three">${metric('Ready queue', waiting.length, 'Waiting')}${metric('Running', run.length, 'Being handled')}${metric('Terminated', done.length, 'Restored')}</div>
       <div class="mt">${card('System log', `<div class="terminal">${log.join('\n')}</div>`)}</div>`;
   } else {
@@ -420,7 +483,8 @@ function realtimePage() {
           <div class="field"><label>Estimated Work (Steps)</label><input id="cSteps" type="number" min="1" value="3"></div>
           <div class="field"><label>Area / Purok</label><input id="cArea" list="brgyList" placeholder="e.g., Salawag Purok 3"><datalist id="brgyList">${barangays.map(b => `<option value="${e(b)}">`).join('')}</datalist></div>
         </div>
-        <div class="field"><label>Resident / Caller Name</label><input id="cName" placeholder="e.g., Elena Ramos"></div>
+        <div class="formrow"><div class="field"><label>Resident / Caller Name</label><input id="cName" placeholder="e.g., Elena Ramos"></div>
+          <div class="field"><label>Time of Complaint</label><input id="cTime" type="time" value="${new Date().toTimeString().slice(0, 5)}"></div></div>
         <button class="primary" style="width:100%" onclick="addComplaint()">+ Submit Complaint</button>
         <h3 style="margin:16px 0 8px">Dispatch Note</h3>
         <div class="note">Complaints are queued. Use the task buttons to review, assign a crew, update, hold or resolve each case.</div>`)}
@@ -430,7 +494,7 @@ function realtimePage() {
     <div class="grid two mt">
       ${card('Recent Events', `<div class="table-wrap"><table style="min-width:0"><thead><tr><th>Time</th><th>Event</th><th>Details</th></tr></thead><tbody>
         ${reports.slice(0, 4).map(r => `<tr><td><span class="dot" style="background:${catColor(r.category)}"></span> ${new Date(r.created_at).toLocaleString()}</td>
-        <td>${e(r.category)} ${r.status === 'Restored' ? 'restored' : 'reported'}</td><td>${e(r.barangay)}</td></tr>`).join('') || '<tr><td colspan="3" class="empty">No events yet.</td></tr>'}
+        <td>${e(r.category)} ${r.status === 'Restored' ? doneWord(r).toLowerCase() : 'reported'}</td><td>${e(r.barangay)}</td></tr>`).join('') || '<tr><td colspan="3" class="empty">No events yet.</td></tr>'}
         </tbody></table></div>`)}
       ${card('Barangay Activity Log', `<p class="muted small" style="margin:-8px 0 10px">Recent submissions, holds, handovers, and completions</p>
         ${reports.slice(0, 4).map(r => `<div class="logrow"><span>New ${e(r.category.toLowerCase())} complaint (${e(r.report_code)}) logged in ${e(r.barangay)}.</span>
@@ -459,12 +523,16 @@ async function setStatus(id, status, counted) {
 async function addComplaint() {
   const area = $('cArea').value.trim();
   if (!area) return alert('Please enter the area / purok.');
+  const [hh, mm] = ($('cTime').value || '00:00').split(':').map(Number);
+  const when = new Date(); when.setHours(hh, mm, 0, 0);
+  if (when > new Date()) when.setDate(when.getDate() - 1);
   const u = Math.min(3, Math.max(1, Number($('cUrg').value) || 2));
   const p = {
     report_code: `WR-${Date.now().toString(36).toUpperCase()}`, user_id: current.id,
     user_name: $('cName').value.trim() || 'Walk-in caller', user_email: current.email,
     category: $('cCat').value, barangay: area, landmark: area, duration_hours: 0,
-    details: `Logged by admin. Estimated work: ${Number($('cSteps').value) || 1} step(s).`,
+    created_at: when.toISOString(),
+    details: `Logged by admin at ${hhmm(when)}. Estimated work: ${Number($('cSteps').value) || 1} step(s).`,
     status: 'Received', priority: 'Unassigned', eta_hours: null, sos: false
   };
   const { data, error } = await supabaseClient.from('reports').insert(p).select().single();
