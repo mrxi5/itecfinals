@@ -5,10 +5,10 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="theme-color" content="#0a1a4a">
   <title>WATT-CH | Utility Interruption and Restoration System</title>
-  <link rel="stylesheet" href="styles.css?v=4">
+  <link rel="stylesheet" href="styles.css?v=5">
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-  <script src="config.js?v=4"></script>
-  <script src="app.js?v=4" defer></script>
+  <script src="config.js?v=5"></script>
+  <script src="app.js?v=5" defer></script>
 </head>
 <body>
 
@@ -69,6 +69,7 @@
     <header class="topbar">
       <div><span class="topbar-label">UTILITY INTERRUPTION AND RESTORATION SYSTEM</span></div>
       <div class="topbar-actions">
+        <button type="button" class="bell" onclick="showBell()">🔔<i id="bellDot" class="hidden">0</i></button>
         <button type="button" id="sosBtn" class="sos-button" onclick="sendSOS()">⚠ SOS Emergency</button>
         <div class="user-chip"><span id="avatar">U</span><p id="who">Hello</p></div>
       </div>
