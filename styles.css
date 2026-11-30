@@ -60,3 +60,20 @@ body{background:#e8efff}
 @media(max-width:900px){.sidebar{position:static;width:auto;flex-direction:row;overflow:auto;padding:8px;gap:5px}.brand{display:none}.navbtn.out{margin-top:0}.topbar,.shell{margin-left:0}.vgrid{grid-template-columns:1fr 1fr}}
 @media(max-width:560px){.vgrid{grid-template-columns:1fr}}
 
+
+/* Final polish: consistent spacing, keyboard focus, and responsive PDF-inspired panels */
+button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid #69cfff;outline-offset:2px}
+.auth-card{border:1px solid #dce6ff;box-shadow:0 28px 90px #020b35aa}
+.brand-panel{max-width:760px}
+.brand-panel h1{letter-spacing:-1.2px}
+.brand-art b{display:block;color:#dceaff;font-size:14px;letter-spacing:.4px}
+.card{transition:box-shadow .18s ease,transform .18s ease}
+.card:hover{box-shadow:0 16px 38px #0a1c4a20}
+.report-card{transition:border-color .18s ease,box-shadow .18s ease}
+.report-card:hover{border-color:#a9bcff;box-shadow:0 8px 22px #1539ac12}
+.field input,.field select,.field textarea{min-height:44px}
+.vcard{min-width:0}
+.vcard .thumb{max-width:100%}
+.sos{font-weight:800;letter-spacing:.2px}
+@media(max-width:900px){.sidebar{position:sticky;top:0;z-index:6}.main{padding-top:20px}.topbar{height:52px}}
+@media(max-width:560px){.sos{right:14px;bottom:14px;padding:12px 16px;font-size:12px}.stepper{gap:2px}.stp{font-size:10px}.stp small{font-size:9px}.map-grid{grid-template-columns:1fr 1fr}.vgrid{grid-template-columns:1fr}}
