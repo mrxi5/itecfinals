@@ -3,225 +3,86 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta name="theme-color" content="#102a43">
-  <title>WATT-CH | Community Response</title>
-
+  <meta name="theme-color" content="#0a1a4a">
+  <title>WATT-CH | Utility Interruption and Restoration System</title>
   <link rel="stylesheet" href="styles.css">
-
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="config.js"></script>
   <script src="app.js" defer></script>
 </head>
-
 <body>
 
-  <!-- AUTHENTICATION -->
-  <section id="auth" class="auth-page">
-    <div class="auth-container">
+<section id="auth" class="auth-page">
+  <div class="auth-container">
+    <div class="auth-brand">
+      <div class="drop">💧</div>
+      <h1>WATT-<span>CH</span></h1>
+      <p>UTILITY INTERRUPTION AND RESTORATION SYSTEM</p>
+      <small>Monitor water and electricity interruptions, submit reports, and stay updated on restoration progress in your community.</small>
+    </div>
 
-      <div class="auth-brand">
-        <div class="drop">💧</div>
-        <h1>WATT-<span>CH</span></h1>
-        <p>COMMUNITY RESPONSE SYSTEM</p>
+    <div class="auth-card">
+      <div class="auth-heading">
+        <h2 id="authTitle">Create Account</h2>
+        <p id="authSub">Create an account to access WATT-CH.</p>
       </div>
 
-      <div class="auth-card">
-
-        <div class="auth-heading">
-          <h2 id="authTitle">Create your account</h2>
-          <p id="authSub">Register to access WATT-CH.</p>
-        </div>
-
-        <div class="auth-tabs">
-          <button
-            type="button"
-            id="tabCreate"
-            class="active"
-            onclick="showAuth('create')">
-            Create Account
-          </button>
-
-          <button
-            type="button"
-            id="tabLogin"
-            onclick="showAuth('login')">
-            Sign In
-          </button>
-        </div>
-
-        <div id="authMessage"></div>
-
-        <!-- CREATE ACCOUNT -->
-        <form id="createForm">
-
-          <div class="field">
-            <label for="regName">Full Name</label>
-            <input
-              type="text"
-              id="regName"
-              placeholder="Enter your full name"
-              autocomplete="name"
-              required>
-          </div>
-
-          <div class="field">
-            <label for="regEmail">Email Address</label>
-            <input
-              type="email"
-              id="regEmail"
-              placeholder="Enter your email"
-              autocomplete="email"
-              required>
-          </div>
-
-          <div class="field">
-            <label for="regPass">Password</label>
-            <input
-              type="password"
-              id="regPass"
-              placeholder="Create a password"
-              autocomplete="new-password"
-              minlength="6"
-              required>
-          </div>
-
-          <div class="field">
-            <label for="regConfirm">Confirm Password</label>
-            <input
-              type="password"
-              id="regConfirm"
-              placeholder="Confirm your password"
-              autocomplete="new-password"
-              minlength="6"
-              required>
-          </div>
-
-          <button type="submit" class="primary auth-submit">
-            Create Account
-          </button>
-
-          <p class="auth-switch">
-            Already have an account?
-            <button type="button" onclick="showAuth('login')">
-              Sign in
-            </button>
-          </p>
-
-        </form>
-
-        <!-- USER LOGIN ONLY -->
-        <form id="loginForm" class="hidden">
-
-          <div class="field">
-            <label for="loginEmail">Email Address</label>
-            <input
-              type="email"
-              id="loginEmail"
-              placeholder="Enter your registered email"
-              autocomplete="email"
-              required>
-          </div>
-
-          <div class="field">
-            <label for="loginPass">Password</label>
-            <input
-              type="password"
-              id="loginPass"
-              placeholder="Enter your password"
-              autocomplete="current-password"
-              required>
-          </div>
-
-          <div class="remember-row">
-            <label>
-              <input type="checkbox" id="rememberMe" checked>
-              Remember me
-            </label>
-
-            <button
-              type="button"
-              class="text-button"
-              onclick="forgotPassword()">
-              Forgot password?
-            </button>
-          </div>
-
-          <button type="submit" class="primary auth-submit">
-            Sign In
-          </button>
-
-          <p class="auth-switch">
-            New to WATT-CH?
-            <button type="button" onclick="showAuth('create')">
-              Create an account
-            </button>
-          </p>
-
-        </form>
-
+      <div class="auth-tabs">
+        <button type="button" id="tabLogin" onclick="showAuth('login')">Sign in</button>
+        <button type="button" id="tabCreate" class="active" onclick="showAuth('create')">Create Account</button>
       </div>
 
-      <p class="auth-footer">
-        WATT-CH · Water, Electricity and Fire Community Reporting
-      </p>
+      <div id="authMessage"></div>
 
-    </div>
-  </section>
+      <form id="createForm">
+        <div class="field"><label for="regName">Full Name</label>
+          <input type="text" id="regName" placeholder="Full Name" autocomplete="name" required></div>
+        <div class="field"><label for="regEmail">Email Address</label>
+          <input type="email" id="regEmail" placeholder="Email Address" autocomplete="email" required></div>
+        <div class="field"><label for="regPass">Password</label>
+          <div class="pw"><input type="password" id="regPass" placeholder="Password (min. 6 characters)" autocomplete="new-password" minlength="6" required>
+          <button type="button" class="eye" onclick="togglePw('regPass')">👁</button></div></div>
+        <button type="submit" class="primary auth-submit">Create Account</button>
+        <p class="auth-switch">Already have an account? <button type="button" onclick="showAuth('login')">Sign in</button></p>
+      </form>
 
-
-  <!-- MAIN APPLICATION -->
-  <section id="app" class="app hidden">
-
-    <aside id="sidebar" class="sidebar"></aside>
-
-    <div class="app-content">
-
-      <header class="topbar">
-
-        <div>
-          <span class="topbar-label">COMMUNITY RESPONSE</span>
-          <p id="who">Welcome</p>
+      <form id="loginForm" class="hidden">
+        <div class="field"><label for="loginEmail">Email Address</label>
+          <input type="email" id="loginEmail" placeholder="Email Address" autocomplete="email" required></div>
+        <div class="field"><label for="loginPass">Password</label>
+          <div class="pw"><input type="password" id="loginPass" placeholder="Password" autocomplete="current-password" required>
+          <button type="button" class="eye" onclick="togglePw('loginPass')">👁</button></div></div>
+        <div class="remember-row">
+          <label><input type="checkbox" id="rememberMe" checked> Remember me</label>
+          <button type="button" class="text-button" onclick="forgotPassword()">Forgot password?</button>
         </div>
-
-        <div class="topbar-actions">
-          <button
-            type="button"
-            class="sos-button"
-            onclick="sendSOS()">
-            <span>⚠</span> SOS Emergency
-          </button>
-        </div>
-
-      </header>
-
-      <main id="main" class="main-content"></main>
-
-      <footer class="app-footer">
-        WATT-CH Community Response System
-      </footer>
-
+        <button type="submit" class="primary auth-submit">Sign in</button>
+        <p class="auth-switch">Don't have an account? <button type="button" onclick="showAuth('create')">Create account</button></p>
+      </form>
     </div>
-
-  </section>
-
-
-  <!-- MODAL -->
-  <div id="modal" class="modal hidden">
-
-    <div class="modal-card">
-
-      <button
-        type="button"
-        class="modal-close"
-        onclick="closeModal()">
-        ×
-      </button>
-
-      <div id="modalContent"></div>
-
-    </div>
-
   </div>
+</section>
+
+<section id="app" class="app hidden">
+  <aside id="sidebar" class="sidebar"></aside>
+  <div class="app-content">
+    <header class="topbar">
+      <div><span class="topbar-label">UTILITY INTERRUPTION AND RESTORATION SYSTEM</span></div>
+      <div class="topbar-actions">
+        <button type="button" id="sosBtn" class="sos-button" onclick="sendSOS()">⚠ SOS Emergency</button>
+        <div class="user-chip"><span id="avatar">U</span><p id="who">Hello</p></div>
+      </div>
+    </header>
+    <main id="main" class="main-content"></main>
+  </div>
+</section>
+
+<div id="modal" class="modal hidden" onclick="if(event.target===this)closeModal()">
+  <div class="modal-card">
+    <button type="button" class="modal-close" onclick="closeModal()">×</button>
+    <div id="modalContent"></div>
+  </div>
+</div>
 
 </body>
 </html>
