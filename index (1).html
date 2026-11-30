@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>WATT-CH | Community Utility & Emergency Reporting</title>
+
+
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<section id="auth">
+  <div class="brand-panel">
+    <div class="logo-row"><div class="drop"><span>💧</span></div><div class="brand-mark">WATT-<span>CH</span></div></div>
+    <div class="small" style="letter-spacing:3px;color:#a9c6ff">UTILITY INTERRUPTION AND RESTORATION SYSTEM</div>
+    <h1>Stronger communities start with connected reports.</h1>
+    <p>Report water interruptions, electricity outages, and fire emergencies. Follow restoration progress and help barangay teams understand where support is needed most.</p>
+    <div class="brand-art"><svg class="tower" viewBox="0 0 200 240" aria-hidden="true"><defs><linearGradient id="tg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#8fd3ff"/><stop offset="1" stop-color="#2f6bff"/></linearGradient></defs><ellipse cx="100" cy="58" rx="62" ry="14" fill="#cfe9ff"/><path d="M38 58h124v62c0 12-28 22-62 22s-62-10-62-22z" fill="url(#tg)"/><path d="M60 142 48 236M140 142l12 94M80 150l-8 86M120 150l8 86M54 190h92M50 214h100" stroke="#bfe0ff" stroke-width="5" fill="none" stroke-linecap="round"/><text x="100" y="100" text-anchor="middle" font-size="22" font-weight="800" fill="#fff">WATT-CH</text></svg><b>Monitor interruptions. Report. Follow the restoration.</b></div>
+  </div>
+  <div class="auth-card">
+    <h2 id="authTitle">Create your WATT-CH account</h2><p class="muted small" id="authSub">Register first to get started.</p>
+    <div class="auth-tabs"><button id="tabCreate" class="active" onclick="showAuth('create')">Create Account</button><button id="tabLogin" onclick="showAuth('login')">Sign In</button></div>
+    <div id="authMessage"></div>
+    <form id="createForm"><div class="seg"><label><input type="radio" name="acct" value="user" checked><span>👤 User</span></label><label><input type="radio" name="acct" value="admin"><span>🛡 Admin</span></label></div>
+      <div class="field"><label>Full name</label><input id="regName" required placeholder="Your full name"></div>
+      <div class="field"><label>Email address</label><input id="regEmail" type="email" required placeholder="name@email.com"></div>
+      <div class="field"><label>Password</label><input id="regPass" type="password" minlength="6" required placeholder="At least 6 characters"></div>
+      <div class="field"><label>Confirm password</label><input id="regConfirm" type="password" minlength="6" required placeholder="Re-enter password"></div>
+      <button class="primary wide" type="submit">Create Account →</button>
+      <p class="small muted" style="text-align:center">Already registered? <a href="#" onclick="showAuth('login')">Sign in here</a></p>
+    </form>
+    <form id="loginForm" class="hidden">
+      <div class="field"><label>Email address</label><input id="loginEmail" type="email" required placeholder="name@email.com"></div>
+      <div class="field"><label>Password</label><input id="loginPass" type="password" required placeholder="Your password"></div>
+      <label class="checkline"><input type="checkbox" id="remember"> Remember me</label>
+      <button class="primary wide" type="submit">Sign In →</button><button type="button" class="gbtn" onclick="alert('Demo only: Google sign-in is not connected.')"><b style="color:#4285f4">G</b>&nbsp; Continue with Google</button>
+      <p class="small muted" style="text-align:center"><a href="#" onclick="forgotPassword()">Forgot password?</a> · <a href="#" onclick="showAuth('create')">Create an account</a></p>
+    </form>
+    <div class="notice small">Create a user account to get started. Administrator access is assigned securely by the system administrator.</div>
+  </div>
+</section>
+<div id="app" class="hidden">
+  <header class="topbar"><div class="logo">⚡ WATT-<span>CH</span></div><div class="topright"><span id="who" class="small">Welcome</span><button class="secondary" onclick="logout()">Log out</button></div></header>
+  <div class="shell"><aside class="sidebar" id="sidebar"></aside><main class="main" id="main"></main></div>
+  <button class="sos" onclick="sendSOS()">🆘 SOS Emergency</button>
+</div>
+<div id="modal" class="modal hidden"><div class="modalbox" id="modalContent"></div></div>
+
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="config.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
