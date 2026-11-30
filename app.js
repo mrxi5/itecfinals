@@ -7,7 +7,7 @@ const supabaseClient = window.supabase.createClient(
 );
 
 const $ = id => document.getElementById(id);
-let current = null, reports = [], page = 'dashboard', storyView = false;
+let current = null, reports = [], page = 'dashboard', storyView = true;
 let selectedCategory = 'Water', selectedReportId = null, refreshTimer = null;
 let files = { selfie: null, validId: null };
 let opening = false;
@@ -343,26 +343,113 @@ async function saveReport(id) {
   await loadReports(); render(); alert('Report updated.');
 }
 
+const TASKS = [['review','Review Report'],['check','Check Location'],['crew','Assign Crew'],['update','Update Status']];
+const sim = { steps: 0, handovers: 0 };
+const taskDone = {};
+const urg = p => ({ High: 1, Medium: 2, Low: 3 }[p] || 3);
+const stLabel = s => ({ Received: 'In Queue', Queued: 'On Hold', 'In Progress': 'In Progress', Restored: 'Resolved' }[s] || s);
+const catCls = c => c === 'Water' ? 'water' : c === 'Electricity' ? 'elec' : 'fire';
+const catColor = c => c === 'Water' ? '#38d0f0' : c === 'Electricity' ? '#ffb43a' : '#ff5c6c';
+
+function taskCard(r) {
+  const d = taskDone[r.id] || {};
+  return `<div class="task"><div class="task-top">
+    <span class="cat ${catCls(r.category)}">${e(r.category.toUpperCase())}</span>
+    <b>${e(r.report_code)} • ${e(r.barangay)}</b>
+    <span class="muted">Reported by ${e(r.user_name)} • Urgency ${urg(r.priority)}</span>
+    <span class="pill ${r.status === 'Restored' ? 'green' : r.status === 'Queued' ? 'amber' : ''}" style="margin-left:auto">${stLabel(r.status)}</span></div>
+    <div class="task-btns">
+      ${TASKS.map(([k, l]) => `<button class="tpill ${d[k] ? 'done' : ''}" onclick="taskAct('${r.id}','${k}')">${d[k] ? '✓ ' : '· '}${l}</button>`).join('')}
+      <button class="tpill" onclick="setStatus('${r.id}','Queued')">Put On Hold</button>
+      <button class="tpill" onclick="setStatus('${r.id}','Restored')">Mark Resolved</button>
+    </div></div>`;
+}
+
 function realtimePage() {
   if (!isAdmin()) return openApp('dashboard');
-  const q = reports.filter(r => r.status === 'Queued'), run = reports.filter(r => r.status === 'In Progress'),
-    done = reports.filter(r => r.status === 'Restored'), act = reports.filter(r => r.status !== 'Restored');
-  const log = [`<span class="green">WATT-CH OS :: UTILITY RESPONSE KERNEL — ONLINE</span>`,
-    `[PROCESS] ${reports.length} report process(es) loaded`, `[READY] ${q.length} report(s) queued`,
-    `[RUNNING] ${run.length} report(s) in progress`, `[TERMINATED] ${done.length} report(s) restored`,
-    ...act.slice(0, 8).map(r => `[${r.status.toUpperCase()}] ${e(r.report_code)} · ${e(r.category)} · ${e(r.barangay)} · ${e(r.priority)}`)];
-  $('main').innerHTML = header('View Realtime Status', 'Monitor live utility status. Refreshes every 20 seconds.',
-      `<button class="secondary" onclick="refreshNow()">⟳ Refresh</button>`) +
-    `<div class="vtabs"><button class="${!storyView ? 'on' : ''}" onclick="setView(false)">All View</button>
-      <button class="${storyView ? 'on' : ''}" onclick="setView(true)">Story View</button></div>` +
-    (!storyView
-      ? `<div class="grid three">${metric('Ready queue', q.length, 'Waiting')}${metric('In progress', run.length, 'Being handled')}${metric('Restored', done.length, 'Closed')}</div>
-         <div class="mt">${card('Active complaints', act.length ? act.map(reportCard).join('') : '<div class="empty">No active reports.</div>')}</div>`
-      : card('System log', `<div class="terminal">${log.join('\n')}</div>`));
+  const waiting = reports.filter(r => r.status === 'Received' || r.status === 'Queued');
+  const run = reports.filter(r => r.status === 'In Progress');
+  const done = reports.filter(r => r.status === 'Restored');
+  const today = new Date().toDateString();
+  const doneToday = done.filter(r => new Date(r.created_at).toDateString() === today).length;
+  const act = reports.filter(r => r.status !== 'Restored');
+
+  const tabs = `<div class="vtabs wide"><button class="${!storyView ? 'on' : ''}" onclick="setView(false)">🖥 OS View</button>
+    <button class="${storyView ? 'on' : ''}" onclick="setView(true)">📖 Story View</button></div>`;
+
+  let body;
+  if (!storyView) {
+    const log = [`<span class="green">WATT-CH OS :: UTILITY RESPONSE KERNEL — ONLINE</span>`,
+      `[PROCESS] ${reports.length} report process(es) loaded`, `[READY] ${waiting.length} report(s) queued`,
+      `[RUNNING] ${run.length} report(s) in progress`, `[TERMINATED] ${done.length} report(s) restored`,
+      ...act.slice(0, 8).map(r => `[${e(r.status.toUpperCase())}] ${e(r.report_code)} · ${e(r.category)} · ${e(r.barangay)} · ${e(r.priority)}`)];
+    body = `<div class="grid three">${metric('Ready queue', waiting.length, 'Waiting')}${metric('Running', run.length, 'Being handled')}${metric('Terminated', done.length, 'Restored')}</div>
+      <div class="mt">${card('System log', `<div class="terminal">${log.join('\n')}</div>`)}</div>`;
+  } else {
+    body = `<div class="grid four">
+      ${metric('Elapsed Shift Steps', sim.steps, '')}${metric('Waiting in Repair Queue', waiting.length, '')}
+      ${metric('Resolved Today', doneToday, '')}${metric('Crew Handovers', sim.handovers, '')}</div>
+    <div class="story-grid mt">
+      ${card('File a Utility Complaint', `<p class="muted small" style="margin:-8px 0 12px">Log a Water, Electricity, or Fire issue for barangay handling</p>
+        <div class="formrow">
+          <div class="field"><label>Utility Category</label><select id="cCat"><option value="Water">💧 Water Interruption</option><option value="Electricity">⚡ Electricity Interruption</option><option value="Fire">🔥 Fire</option></select></div>
+          <div class="field"><label>Urgency (1 = Highest)</label><input id="cUrg" type="number" min="1" max="3" value="2"></div>
+          <div class="field"><label>Estimated Work (Steps)</label><input id="cSteps" type="number" min="1" value="3"></div>
+          <div class="field"><label>Area / Purok</label><input id="cArea" list="brgyList" placeholder="e.g., Salawag Purok 3"><datalist id="brgyList">${barangays.map(b => `<option value="${e(b)}">`).join('')}</datalist></div>
+        </div>
+        <div class="field"><label>Resident / Caller Name</label><input id="cName" placeholder="e.g., Elena Ramos"></div>
+        <button class="primary" style="width:100%" onclick="addComplaint()">+ Submit Complaint</button>
+        <h3 style="margin:16px 0 8px">Dispatch Note</h3>
+        <div class="note">Complaints are queued. Use the task buttons to review, assign a crew, update, hold or resolve each case.</div>`)}
+      ${card('Submitted Complaints &amp; Field Tasks', `<p class="muted small" style="margin:-8px 0 10px">Click a task pill to mark it complete, or put a case on hold while waiting for parts or site checks</p>
+        <div class="tasks">${act.length ? act.map(taskCard).join('') : '<div class="empty">No active complaints.</div>'}</div>`)}
+    </div>
+    <div class="grid two mt">
+      ${card('Recent Events', `<div class="table-wrap"><table style="min-width:0"><thead><tr><th>Time</th><th>Event</th><th>Details</th></tr></thead><tbody>
+        ${reports.slice(0, 4).map(r => `<tr><td><span class="dot" style="background:${catColor(r.category)}"></span> ${new Date(r.created_at).toLocaleString()}</td>
+        <td>${e(r.category)} ${r.status === 'Restored' ? 'restored' : 'reported'}</td><td>${e(r.barangay)}</td></tr>`).join('') || '<tr><td colspan="3" class="empty">No events yet.</td></tr>'}
+        </tbody></table></div>`)}
+      ${card('Barangay Activity Log', `<p class="muted small" style="margin:-8px 0 10px">Recent submissions, holds, handovers, and completions</p>
+        ${reports.slice(0, 4).map(r => `<div class="logrow"><span>New ${e(r.category.toLowerCase())} complaint (${e(r.report_code)}) logged in ${e(r.barangay)}.</span>
+        <small>Step ${Object.values(taskDone[r.id] || {}).filter(Boolean).length}</small></div>`).join('') || '<div class="empty">No activity yet.</div>'}`)}
+    </div>`;
+  }
+  $('main').innerHTML = header('View Realtime Utility Status', 'Monitor the current status of water and electricity in all barangays.',
+    `<button class="secondary" onclick="refreshNow()">⟳ Refresh</button>`) + tabs + body;
 }
-function setView(v) { storyView = v; realtimePage(); render_sidebar_only(); }
-function render_sidebar_only() { /* sidebar highlight depends on page, unchanged */ }
+function setView(v) { storyView = v; realtimePage(); }
 async function refreshNow() { await loadReports(); realtimePage(); }
+
+async function taskAct(id, key) {
+  (taskDone[id] ||= {})[key] = true;
+  sim.steps++;
+  if (key === 'crew') sim.handovers++;
+  if (key === 'update') return setStatus(id, 'In Progress', true);
+  realtimePage();
+}
+async function setStatus(id, status, counted) {
+  if (!counted) sim.steps++;
+  const { error } = await supabaseClient.from('reports').update({ status }).eq('id', id);
+  if (error) return alert(error.message);
+  await loadReports(); realtimePage();
+}
+async function addComplaint() {
+  const area = $('cArea').value.trim();
+  if (!area) return alert('Please enter the area / purok.');
+  const u = Math.min(3, Math.max(1, Number($('cUrg').value) || 2));
+  const p = {
+    report_code: `WR-${Date.now().toString(36).toUpperCase()}`, user_id: current.id,
+    user_name: $('cName').value.trim() || 'Walk-in caller', user_email: current.email,
+    category: $('cCat').value, barangay: area, landmark: area, duration_hours: 0,
+    details: `Logged by admin. Estimated work: ${Number($('cSteps').value) || 1} step(s).`,
+    status: 'Received', priority: 'Unassigned', eta_hours: null, sos: false
+  };
+  const { data, error } = await supabaseClient.from('reports').insert(p).select().single();
+  if (error) return alert(error.message);
+  await supabaseClient.from('reports').update({ priority: ['High', 'Medium', 'Low'][u - 1] }).eq('id', data.id);
+  sim.steps++;
+  await loadReports(); realtimePage();
+}
 
 function analysisPage() {
   if (!isAdmin()) return openApp('dashboard');
