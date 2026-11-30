@@ -7,35 +7,19 @@ const supabaseClient = window.supabase.createClient(
 );
 
 const $ = id => document.getElementById(id);
-let current = null;
-let reports = [];
-let page = 'dashboard';
-let osView = false;
-let selectedCategory = 'Water';
-let verificationFiles = { selfie: null, validId: null };
-let locationText = '';
-let simulation = { tick: 0, running: false, queue: [], log: [] };
+let current = null, reports = [], page = 'dashboard', storyView = false;
+let selectedCategory = 'Water', selectedReportId = null, refreshTimer = null;
+let files = { selfie: null, validId: null };
+let opening = false;
 
-const barangays = [
-  'Banay-Banay', 'Buhay na Tubig', 'Paliparan', 'Salawag',
-  'Salitran', 'Sampaloc', 'San Agustin', 'Zone I', 'Zone II', 'Zone III'
-];
+const barangays = ['Banay-Banay','Buhay na Tubig','Paliparan','Salawag','Salitran','Sampaloc','San Agustin','Zone I','Zone II','Zone III'];
+const e = (v = '') => String(v).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const isAdmin = () => current && current.role === 'admin';
 
-function msg(message, type = 'error') {
-  const el = $('authMessage');
-  if (!el) return;
-  el.innerHTML = `<div class="notice ${type}">${escapeHtml(message)}</div>`;
+function msg(text, type = 'error') {
+  $('authMessage').innerHTML = text ? `<div class="notice ${type}">${e(text)}</div>` : '';
 }
-
-function escapeHtml(value = '') {
-  return String(value).replace(/[&<>"']/g, c => ({
-    '&': '&amp;',
-    '<': '&lt;',
-    '>': '&gt;',
-    '"': '&quot;',
-    "'": '&#39;'
-  }[c]));
-}
+function togglePw(id) { const i = $(id); i.type = i.type === 'password' ? 'text' : 'password'; }
 
 function showAuth(which = 'create') {
   $('auth').classList.remove('hidden');
@@ -44,950 +28,386 @@ function showAuth(which = 'create') {
   $('loginForm').classList.toggle('hidden', which !== 'login');
   $('tabCreate').classList.toggle('active', which === 'create');
   $('tabLogin').classList.toggle('active', which === 'login');
-
-  $('authTitle').textContent =
-    which === 'create' ? 'Create your WATT-CH account' : 'Welcome back';
-
-  $('authSub').textContent =
-    which === 'create'
-      ? 'Register first to get started.'
-      : 'Sign in to continue to your account.';
-
-  if ($('authMessage')) $('authMessage').innerHTML = '';
+  $('authTitle').textContent = which === 'create' ? 'Create Account' : 'Welcome Back!';
+  $('authSub').textContent = which === 'create' ? 'Create an account to access WATT-CH.' : 'Sign in to your WATT-CH account.';
+  msg('');
 }
 
 function setBusy(form, busy) {
-  const button = form.querySelector('button[type="submit"]');
-
-  if (button) {
-    button.disabled = busy;
-    button.dataset.original ||= button.textContent;
-    button.textContent = busy ? 'Please wait…' : button.dataset.original;
-  }
+  const b = form.querySelector('button[type="submit"]');
+  b.dataset.original ||= b.textContent;
+  b.disabled = busy;
+  b.textContent = busy ? 'Please wait…' : b.dataset.original;
 }
 
-async function createAccount(event) {
-  event.preventDefault();
+function friendly(err) {
+  const m = (err && err.message) || 'Something went wrong.';
+  if (/invalid login/i.test(m)) return 'Incorrect email or password. If you are new, create an account first.';
+  if (/not confirmed/i.test(m)) return 'Email confirmation is still ON in Supabase. Turn off "Confirm email" (Authentication → Providers → Email), then try again.';
+  if (/already registered/i.test(m)) return 'This email already has an account. Please sign in.';
+  return m;
+}
 
-  const form = event.currentTarget;
+async function createAccount(ev) {
+  ev.preventDefault();
+  const form = ev.currentTarget;
   setBusy(form, true);
-
-  const fullName = $('regName').value.trim();
   const email = $('regEmail').value.trim().toLowerCase();
   const password = $('regPass').value;
-  const confirm = $('regConfirm').value;
-
-  if (password.length < 6 || password !== confirm) {
-    msg(
-      password !== confirm
-        ? 'Passwords do not match.'
-        : 'Password must contain at least 6 characters.'
-    );
-
-    setBusy(form, false);
-    return;
-  }
-
   try {
     const { data, error } = await supabaseClient.auth.signUp({
-      email,
-      password,
-      options: {
-        data: { full_name: fullName },
-        emailRedirectTo: location.href.split('#')[0]
-      }
+      email, password, options: { data: { full_name: $('regName').value.trim() } }
     });
-
     if (error) throw error;
-
-    if (data.session) {
-      await loadUserAndOpen(data.user);
-    } else {
-      msg(
-        'Account created. Check your email to confirm your account, then sign in.',
-        'ok'
-      );
-      showAuth('login');
+    let user = data.user;
+    if (!data.session) {                       // no email-confirm step: sign in right away
+      const r = await supabaseClient.auth.signInWithPassword({ email, password });
+      if (r.error) throw r.error;
+      user = r.data.user;
     }
-  } catch (e) {
-    msg(e.message || 'Could not create account.');
-  } finally {
-    setBusy(form, false);
-  }
+    localStorage.setItem('wattch_remember', '1');
+    await loadUserAndOpen(user);
+  } catch (err) { msg(friendly(err)); }
+  finally { setBusy(form, false); }
 }
 
-async function login(event) {
-  event.preventDefault();
-
-  const form = event.currentTarget;
+async function login(ev) {
+  ev.preventDefault();
+  const form = ev.currentTarget;
   setBusy(form, true);
-
   try {
     const { data, error } = await supabaseClient.auth.signInWithPassword({
-      email: $('loginEmail').value.trim().toLowerCase(),
-      password: $('loginPass').value
+      email: $('loginEmail').value.trim().toLowerCase(), password: $('loginPass').value
     });
-
     if (error) throw error;
-
+    const remember = $('rememberMe').checked;
+    localStorage.setItem('wattch_remember', remember ? '1' : '0');
+    sessionStorage.setItem('wattch_active', '1');
     await loadUserAndOpen(data.user);
-  } catch (e) {
-    msg(e.message || 'Sign in failed.');
-  } finally {
-    setBusy(form, false);
-  }
+  } catch (err) { msg(friendly(err)); }
+  finally { setBusy(form, false); }
 }
 
 async function forgotPassword() {
   const email = $('loginEmail').value.trim().toLowerCase();
-
   if (!email) return msg('Enter your email address first.');
-
-  try {
-    const { error } = await supabaseClient.auth.resetPasswordForEmail(
-      email,
-      { redirectTo: location.href.split('#')[0] }
-    );
-
-    if (error) throw error;
-
-    msg(
-      'Password reset instructions have been sent if the email is registered.',
-      'ok'
-    );
-  } catch (e) {
-    msg(e.message);
-  }
+  const { error } = await supabaseClient.auth.resetPasswordForEmail(email, { redirectTo: location.href.split('#')[0] });
+  error ? msg(error.message) : msg('If that email is registered, reset instructions were sent.', 'ok');
 }
 
 async function logout() {
   await supabaseClient.auth.signOut();
-
-  current = null;
-  reports = [];
-
-  $('app').classList.remove('admin');
-  showAuth('create');
+  clearInterval(refreshTimer);
+  current = null; reports = [];
+  showAuth('login');
 }
 
 async function loadUserAndOpen(user) {
-  if (!user) return;
-
-  let {
-    data: profile,
-    error
-  } = await supabaseClient
-    .from('profiles')
-    .select('*')
-    .eq('id', user.id)
-    .maybeSingle();
-
-  if (error) throw error;
-
-  if (!profile) {
-    const { data, error: insertError } = await supabaseClient
-      .from('profiles')
-      .insert({
-        id: user.id,
-        full_name: user.user_metadata?.full_name || '',
-        role: 'user'
-      })
-      .select()
-      .single();
-
-    if (insertError) throw insertError;
-
-    profile = data;
-  }
-
-  current = {
-    ...profile,
-    email: user.email,
-    id: user.id
-  };
-
-  $('auth').classList.add('hidden');
-  $('app').classList.remove('hidden');
-  $('app').classList.toggle('admin', current.role === 'admin');
-
-  $('who').textContent =
-    `${current.full_name || user.email} · ${
-      current.role === 'admin' ? 'Administrator' : 'Community user'
-    }`;
-
-  await loadReports();
-  openApp('dashboard');
+  if (!user || opening) return;
+  opening = true;
+  try {
+    let { data: profile, error } = await supabaseClient.from('profiles').select('*').eq('id', user.id).maybeSingle();
+    if (error) throw error;
+    if (!profile) {
+      const r = await supabaseClient.from('profiles')
+        .insert({ id: user.id, full_name: user.user_metadata?.full_name || '', role: 'user' }).select().single();
+      if (r.error) throw r.error;
+      profile = r.data;
+    }
+    current = { ...profile, email: user.email, id: user.id };
+    $('auth').classList.add('hidden');
+    $('app').classList.remove('hidden');
+    const name = current.full_name || user.email;
+    $('who').textContent = `Hello, ${name.split(' ')[0]}`;
+    $('avatar').textContent = name[0].toUpperCase();
+    $('sosBtn').classList.toggle('hidden', isAdmin());
+    await loadReports();
+    openApp(isAdmin() ? 'dashboard' : (current.verified ? 'dashboard' : 'verification'));
+  } finally { opening = false; }
 }
 
 async function loadReports() {
-  const { data, error } = await supabaseClient
-    .from('reports')
-    .select('*')
-    .order('created_at', { ascending: false });
-
+  const { data, error } = await supabaseClient.from('reports').select('*').order('created_at', { ascending: false });
   if (error) throw error;
-
   reports = data || [];
 }
 
 function openApp(next) {
   page = next;
+  clearInterval(refreshTimer);
+  if (isAdmin() && next === 'realtime') refreshTimer = setInterval(async () => { await loadReports(); if (page === 'realtime') render(); }, 20000);
   render();
 }
 
 function render() {
   if (!current) return;
-
-  const admin = current.role === 'admin';
-
-  const nav = [
-    ['dashboard', '⌂', 'Dashboard'],
-    ['report', '＋', 'File a Report'],
-    ['myreports', '▤', 'My Reports'],
-    ['verification', '✓', 'Account Verification'],
-    ['realtime', '◉', 'Realtime View'],
-    ['analysis', '▥', 'Analysis']
-  ];
-
-  if (admin) {
-    nav.splice(1, 0, ['manage', '⚙', 'Manage Reports']);
-  }
+  const nav = isAdmin()
+    ? [['dashboard','⌂','Dashboard'],['manage','▤','Manage Reports'],['realtime','◉','View Realtime Status'],['analysis','▥','View Analysis']]
+    : [['dashboard','⌂','Dashboard'],['report','＋','File a Report'],['status','◷','Report Status']];
+  if (!isAdmin() && !current.verified) nav.splice(1, 0, ['verification','✓','Verification']);
 
   $('sidebar').innerHTML =
-    `<div class="brand">
-      <div class="drop sm"><span>💧</span></div>
-      <div>
-        <b>WATT-<span>CH</span></b>
-        <small>COMMUNITY RESPONSE</small>
-      </div>
-    </div>
-    <div class="side-title">WORKSPACE</div>` +
+    `<div class="brand"><div class="drop">💧</div><div><b>WATT-<span>CH</span></b><small>UTILITY INTERRUPTION AND RESTORATION SYSTEM</small></div></div>` +
+    nav.map(([id, ic, label]) => `<button class="navbtn ${page === id ? 'active' : ''}" onclick="openApp('${id}')"><span>${ic}</span>${label}</button>`).join('') +
+    `<button class="navbtn out" onclick="logout()"><span>↪</span>Logout</button>`;
 
-    nav.map(([id, icon, label]) =>
-      `<button class="navbtn ${page === id ? 'active' : ''}"
-        onclick="openApp('${id}')">
-        <span>${icon}</span>${label}
-      </button>`
-    ).join('') +
-
-    `<button class="navbtn out" onclick="logout()">
-      <span>↪</span>Log out
-    </button>`;
-
-  const views = {
-    dashboard: userDashboard,
-    verification: verificationPage,
-    report: filePage,
-    myreports: myReports,
-    manage: managePage,
-    realtime: realtimePage,
-    analysis: analysisPage
-  };
-
-  (views[page] || userDashboard)();
+  const views = { dashboard: isAdmin() ? adminDashboard : userDashboard, verification: verificationPage, report: filePage,
+    status: statusPage, manage: managePage, realtime: realtimePage, analysis: analysisPage };
+  (views[page] || (isAdmin() ? adminDashboard : userDashboard))();
 }
 
-function header(title, subtitle, action = '') {
-  return `<div class="pagehead">
-    <div>
-      <h1>${title}</h1>
-      <p>${subtitle}</p>
-    </div>
-    ${action}
-  </div>`;
-}
-
-function card(title, body) {
-  return `<section class="card">
-    <h3>${title}</h3>
-    ${body}
-  </section>`;
-}
+const header = (t, s, a = '') => `<div class="pagehead"><div><h1>${t}</h1><p>${s}</p></div>${a}</div>`;
+const card = (t, b) => `<section class="card"><h3>${t}</h3>${b}</section>`;
+const metric = (l, v, n, cls = '') => `<div class="card"><div class="metric-label">${l}</div><div class="metric ${cls}">${e(v)}</div><div class="kpi-note">${n}</div></div>`;
+const mine = () => reports.filter(r => r.user_id === current.id);
 
 function userDashboard() {
-  const mine = reports.filter(r => r.user_id === current.id);
-
-  const active = mine.filter(r => r.status !== 'Restored').length;
-
-  $('main').innerHTML =
-    header(
-      'Community Dashboard',
-      'A clear view of your utility and emergency reports.'
-    ) +
-
+  const m = mine();
+  $('main').innerHTML = header('Dashboard', 'Your utility and emergency reports at a glance.') +
     `<div class="grid four">
-      ${metric('My Reports', mine.length, 'All submitted reports')}
-      ${metric('Active Reports', active, 'Awaiting restoration')}
-      ${metric(
-        'Restored',
-        mine.filter(r => r.status === 'Restored').length,
-        'Completed reports'
-      )}
-      ${metric(
-        'Account',
-        current.verified ? 'Verified' : 'Pending',
-        current.verified
-          ? 'You can submit reports'
-          : 'Verification required'
-      )}
+      ${metric('My Reports', m.length, 'All submitted reports')}
+      ${metric('Active', m.filter(r => r.status !== 'Restored').length, 'Awaiting restoration')}
+      ${metric('Restored', m.filter(r => r.status === 'Restored').length, 'Completed')}
+      ${metric('Account', current.verified ? 'Verified' : 'Pending', current.verified ? 'You can file reports' : 'Verification required')}
     </div>
-
-    <div class="grid two" style="margin-top:16px">
-      ${card(
-        'Quick actions',
-        `<div class="actions">
-          <button class="primary" onclick="openApp('report')">
-            ＋ File a report
-          </button>
-          <button class="secondary" onclick="openApp('verification')">
-            Verify account
-          </button>
-          <button class="secondary" onclick="openApp('myreports')">
-            Track my reports
-          </button>
-        </div>
-        <p class="footer-note">For immediate danger, use SOS Emergency.</p>`
-      )}
-
-      ${card(
-        'Recent activity',
-        mine.length
-          ? mine.slice(0, 4).map(reportCard).join('')
-          : `<div class="empty">You have not submitted a report yet.</div>`
-      )}
+    <div class="grid two mt">
+      ${card('Quick actions', `<div class="actions">
+        <button class="primary" onclick="openApp('report')">＋ File a Report</button>
+        <button class="secondary" onclick="openApp('status')">Report Status</button>
+        ${current.verified ? '' : `<button class="secondary" onclick="openApp('verification')">Verify account</button>`}</div>
+        <p class="footer-note">For immediate danger, use SOS Emergency.</p>`)}
+      ${card('Recent activity', m.length ? m.slice(0, 4).map(reportCard).join('') : '<div class="empty">You have not submitted a report yet.</div>')}
     </div>`;
 }
 
-function metric(label, value, note) {
-  return `<div class="card">
-    <div class="metric-label">${label}</div>
-    <div class="metric">${escapeHtml(value)}</div>
-    <div class="kpi-note">${note}</div>
-  </div>`;
+function statusOf(cat, b) {
+  return reports.some(r => r.category === cat && r.barangay === b && r.status !== 'Restored');
+}
+function adminDashboard() {
+  const pct = cat => Math.round(barangays.filter(b => !statusOf(cat, b)).length / barangays.length * 1000) / 10;
+  $('main').innerHTML = header('View Active Water and Electricity Activity', 'Current utility status across barangays.') +
+    `<div class="grid two">
+      ${metric('Water Supply Overall Status', pct('Water') + '%', 'Barangays with normal service', 'big')}
+      ${metric('Electricity Supply Overall Status', pct('Electricity') + '%', 'Barangays with normal service', 'big')}
+    </div>
+    <div class="grid two mt">
+      ${card('Barangay Status', `<div class="table-wrap"><table style="min-width:0"><thead><tr><th>Barangay</th><th>Water</th><th>Electricity</th></tr></thead><tbody>
+        ${barangays.map(b => `<tr><td>${e(b)}</td>${['Water','Electricity'].map(c => `<td><span class="pill ${statusOf(c, b) ? 'red' : 'green'}">${statusOf(c, b) ? 'Outage' : 'Normal'}</span></td>`).join('')}</tr>`).join('')}
+        </tbody></table></div>`)}
+      ${card('Live Map', `<div class="map">${barangays.map(b => `<div class="${statusOf('Water', b) || statusOf('Electricity', b) ? 'bad' : ''}">${e(b)}</div>`).join('')}</div>
+        <p class="footer-note">Red = active outage reported. Green = normal.</p>`)}
+    </div>`;
 }
 
 function verificationPage() {
   const v = current.verification || {};
-
-  $('main').innerHTML =
-    header(
-      'Account Verification',
-      'Submit your details for administrator review.'
-    ) +
-
-    `<div class="grid two">
-      ${card(
-        'Verification status',
-        `<div class="statusline">
-          <span class="dot"
-            style="background:${
-              current.verified ? 'var(--green)' : 'var(--amber)'
-            }"></span>
-          <b>${current.verified ? 'Verified' : 'Pending verification'}</b>
-        </div>
-        <p class="muted small">
-          ${
-            current.verified
-              ? 'Your account is approved.'
-              : 'Upload the required information and agree to the terms.'
-          }
-        </p>`
-      )}
-
-      ${card(
-        'Privacy reminder',
-        `<p class="small muted">
-          Only submit identity documents if you understand how they will be
-          stored and reviewed. Files are stored in a private Supabase bucket.
-        </p>`
-      )}
-    </div>
-
-    <div class="card" style="margin-top:16px">
-      <h3>Submit verification</h3>
-
-      <div class="field">
-        <label>Current location / barangay</label>
-        <input id="verifyLocation"
-          value="${escapeHtml(v.location || '')}"
-          placeholder="Your barangay and current location">
+  $('main').innerHTML = header('Account Verification', 'To fully access the system, please complete your verification.') +
+    `<div class="card">
+      ${current.verified ? '<div class="notice ok">Your account is verified. You can submit reports.</div>' : ''}
+      <div class="grid three">
+        <div class="field"><label>Location</label>
+          <input id="verifyLocation" value="${e(v.location || '')}" placeholder="Barangay / current location">
+          <button type="button" class="secondary" onclick="detectLocation()">📍 Detect location</button></div>
+        <div class="field"><label>Selfie</label><div class="upload"><img id="selfiePrev" alt=""><b>Upload selfie</b>
+          <input type="file" accept="image/jpeg,image/png,image/webp" onchange="setFile('selfie',this.files[0],'selfiePrev')"></div></div>
+        <div class="field"><label>Valid ID</label><div class="upload"><img id="idPrev" alt=""><b>Upload valid ID</b>
+          <input type="file" accept="image/jpeg,image/png,image/webp" onchange="setFile('validId',this.files[0],'idPrev')"></div></div>
       </div>
-
-      <div class="field">
-        <label>Selfie photo</label>
-        <input id="selfieFile" type="file"
-          accept="image/jpeg,image/png,image/webp"
-          onchange="setVerificationFile('selfie',this.files[0])">
-      </div>
-
-      <div class="field">
-        <label>Photo of valid ID</label>
-        <input id="idFile" type="file"
-          accept="image/jpeg,image/png,image/webp"
-          onchange="setVerificationFile('validId',this.files[0])">
-      </div>
-
-      <label class="checkline">
-        <input type="checkbox" id="termsCheck">
-        I agree to the terms and understand that my submission will be
-        reviewed by an administrator.
-      </label>
-
-      <button class="primary" onclick="submitVerification()">
-        Submit for review
-      </button>
+      <label class="checkline"><input type="checkbox" id="termsCheck"> I agree to the Terms &amp; Conditions and understand my files are stored in a private bucket.</label>
+      <button id="verifyBtn" class="primary" onclick="submitVerification()">Submit Verification</button>
     </div>`;
 }
-
-function setVerificationFile(which, file) {
-  verificationFiles[which] = file || null;
+function setFile(k, f, prev) {
+  files[k] = f || null;
+  if (f) { $(prev).src = URL.createObjectURL(f); }
 }
-
+function detectLocation() {
+  if (!navigator.geolocation) return alert('Location is not supported on this device.');
+  navigator.geolocation.getCurrentPosition(
+    p => { $('verifyLocation').value = `${p.coords.latitude.toFixed(5)}, ${p.coords.longitude.toFixed(5)}`; },
+    () => alert('Could not detect location. Please type it manually.'), { timeout: 8000 });
+}
 async function submitVerification() {
-  if (!$('termsCheck').checked) {
-    return alert('Please agree to the terms first.');
-  }
-
-  if (!verificationFiles.selfie || !verificationFiles.validId) {
-    return alert('Please upload both a selfie and a valid ID photo.');
-  }
-
-  const files = verificationFiles;
-
+  if (!$('verifyLocation').value.trim()) return alert('Please enter or detect your location.');
+  if (!files.selfie || !files.validId) return alert('Please upload both a selfie and a valid ID.');
+  if (!$('termsCheck').checked) return alert('Please agree to the Terms & Conditions.');
+  const btn = $('verifyBtn'); btn.disabled = true; btn.textContent = 'Uploading…';
   try {
-    const uploaded = {};
-
-    for (const key of ['selfie', 'validId']) {
-      const file = files[key];
-
-      if (
-        !['image/jpeg', 'image/png', 'image/webp'].includes(file.type) ||
-        file.size > 5 * 1024 * 1024
-      ) {
-        throw new Error('Use JPG, PNG, or WebP images up to 5 MB.');
-      }
-
-      const safeName =
-        `${current.id}/${key}-${Date.now()}-${
-          file.name.replace(/[^a-zA-Z0-9._-]/g, '_')
-        }`;
-
-      const { error } = await supabaseClient.storage
-        .from('verification-files')
-        .upload(safeName, file, {
-          upsert: true,
-          contentType: file.type
-        });
-
+    const up = {};
+    for (const k of ['selfie', 'validId']) {
+      const f = files[k];
+      if (!['image/jpeg','image/png','image/webp'].includes(f.type) || f.size > 5 * 1024 * 1024) throw new Error('Use JPG, PNG or WebP images up to 5 MB.');
+      const path = `${current.id}/${k}-${Date.now()}-${f.name.replace(/[^a-zA-Z0-9._-]/g, '_')}`;
+      const { error } = await supabaseClient.storage.from('verification-files').upload(path, f, { upsert: true, contentType: f.type });
       if (error) throw error;
-
-      uploaded[key] = safeName;
+      up[k] = path;
     }
-
-    const verification = {
-      location: $('verifyLocation').value.trim(),
-      ...uploaded,
-      submitted_at: new Date().toISOString(),
-      terms_accepted: true
-    };
-
-    const { error } = await supabaseClient
-      .from('profiles')
-      .update({ verification })
-      .eq('id', current.id);
-
+    const verification = { location: $('verifyLocation').value.trim(), ...up, submitted_at: new Date().toISOString(), terms_accepted: true };
+    const { error } = await supabaseClient.rpc('submit_verification', { v: verification });
     if (error) throw error;
-
-    current.verification = verification;
-
-    alert(
-      'Verification submitted. An administrator must review and approve it.'
-    );
-
-    openApp('verification');
-  } catch (e) {
-    alert(e.message || 'Verification upload failed.');
-  }
+    current.verification = verification; current.verified = true;
+    files = { selfie: null, validId: null };
+    alert('Verification submitted. Your account is now verified.');
+    openApp('dashboard');
+  } catch (err) { alert(err.message || 'Verification failed.'); btn.disabled = false; btn.textContent = 'Submit Verification'; }
 }
 
 function filePage() {
-  $('main').innerHTML =
-    header(
-      'File a Report',
-      'Tell your barangay team what happened.'
-    ) +
-
-    (
-      current.verified
-        ? `<div class="card">
-            <h3>What do you need to report?</h3>
-
-            <div class="choice-row">
-              ${
-                [['Water', '💧'], ['Electricity', '⚡'], ['Fire', '🔥']]
-                  .map(([c, ic]) =>
-                    `<button class="choice ${
-                      selectedCategory === c ? 'selected' : ''
-                    }"
-                      onclick="selectedCategory='${c}';filePage()">
-                      <b>${ic}</b>${c}
-                    </button>`
-                  ).join('')
-              }
-            </div>
-
-            <div class="formrow">
-              <div class="field">
-                <label>Barangay</label>
-                <select id="reportBarangay">
-                  ${barangays.map(b => `<option>${b}</option>`).join('')}
-                </select>
-              </div>
-
-              <div class="field">
-                <label>Landmark / exact area</label>
-                <input id="reportLandmark"
-                  placeholder="Street, purok, nearby landmark">
-              </div>
-            </div>
-
-            <div class="field">
-              <label>Duration (hours, if known)</label>
-              <input id="reportDuration" type="number"
-                min="0" step="0.5" value="0">
-            </div>
-
-            <div class="field">
-              <label>Details</label>
-              <textarea id="reportDetails" rows="4"
-                placeholder="Describe the interruption or emergency"></textarea>
-            </div>
-
-            <button class="primary" onclick="submitReport()">
-              Submit report
-            </button>
-          </div>`
-
-        : `<div class="card">
-            <h3>Verification required</h3>
-            <p class="muted">
-              Your account must be verified before you can file a standard report.
-            </p>
-            <button class="primary" onclick="openApp('verification')">
-              Verify my account
-            </button>
-          </div>`
-    );
+  $('main').innerHTML = header('File a Report', 'Report a utility interruption in your area.') +
+    (current.verified ? `<div class="card" style="max-width:760px">
+      <div class="choice-row">${[['Water','💧','Water Outage'],['Electricity','⚡','Electricity Outage'],['Fire','🔥','Fire']]
+        .map(([c, ic, l]) => `<button type="button" class="choice ${selectedCategory === c ? 'selected' : ''}" onclick="selectedCategory='${c}';filePage()"><b>${ic}</b>${l}</button>`).join('')}</div>
+      <div class="formrow">
+        <div class="field"><label>Location</label><select id="reportBarangay">${barangays.map(b => `<option>${e(b)}</option>`).join('')}</select></div>
+        <div class="field"><label>Landmark</label><input id="reportLandmark" placeholder="Near the school, street, purok"></div></div>
+      <div class="field"><label>Current Outage Duration (hours)</label><input id="reportDuration" type="number" min="0" step="0.5" value="0"></div>
+      <div class="field"><label>Details</label><textarea id="reportDetails" rows="3" placeholder="Describe the interruption"></textarea></div>
+      <button class="primary" onclick="submitReport()">Submit Report</button></div>`
+    : `<div class="card"><h3>Verification required</h3><p class="muted small">Verify your account before filing a report.</p>
+      <button class="primary" onclick="openApp('verification')">Verify my account</button></div>`);
 }
 
-async function submitReport(isSOS = false) {
+async function submitReport(isSOS = false, loc = '') {
   if (!current) return;
-
-  if (!isSOS && !current.verified) {
-    return alert('Please verify your account first.');
-  }
-
-  const category = isSOS ? 'Emergency SOS' : selectedCategory;
-
-  const payload = {
+  if (!isSOS && !current.verified) return alert('Please verify your account first.');
+  const p = {
     report_code: `WCH-${Date.now().toString(36).toUpperCase()}`,
-    user_id: current.id,
-    user_name: current.full_name || current.email,
-    user_email: current.email,
-    category,
-    barangay: isSOS
-      ? (locationText || 'Location not provided')
-      : $('reportBarangay').value,
-    landmark: isSOS
-      ? (locationText || 'Emergency SOS')
-      : $('reportLandmark').value.trim(),
-    duration_hours: isSOS
-      ? 0
-      : Number($('reportDuration').value || 0),
-    details: isSOS
-      ? 'Emergency SOS submitted by user.'
-      : $('reportDetails').value.trim(),
-    status: 'Received',
-    priority: 'Unassigned',
-    eta_hours: null,
-    sos: !!isSOS
+    user_id: current.id, user_name: current.full_name || current.email, user_email: current.email,
+    category: isSOS ? 'Emergency SOS' : selectedCategory,
+    barangay: isSOS ? (loc || 'Location not provided') : $('reportBarangay').value,
+    landmark: isSOS ? (loc || 'Emergency SOS') : $('reportLandmark').value.trim(),
+    duration_hours: isSOS ? 0 : Number($('reportDuration').value || 0),
+    details: isSOS ? 'Emergency SOS submitted by user.' : $('reportDetails').value.trim(),
+    status: 'Received', priority: 'Unassigned', eta_hours: null, sos: !!isSOS
   };
-
-  if (!isSOS && !payload.landmark) {
-    return alert('Please enter a landmark or exact area.');
-  }
-
+  if (!isSOS && !p.landmark) return alert('Please enter a landmark.');
   try {
-    const { error } = await supabaseClient
-      .from('reports')
-      .insert(payload);
-
+    const { data, error } = await supabaseClient.from('reports').insert(p).select().single();
     if (error) throw error;
-
     await loadReports();
-
-    alert(
-      isSOS
-        ? 'SOS sent to the reporting system.'
-        : 'Your report has been submitted.'
-    );
-
-    openApp('myreports');
-  } catch (e) {
-    alert(e.message || 'Could not submit report.');
-  }
+    selectedReportId = data.id;
+    alert(isSOS ? 'SOS sent.' : 'Your report has been submitted.');
+    openApp('status');
+  } catch (err) { alert(err.message || 'Could not submit report.'); }
 }
 
 function reportCard(r) {
-  return `<div class="report-card">
-    <div class="rc-head">
-      <h4>${escapeHtml(r.category)} · ${escapeHtml(r.report_code)}</h4>
-      <span class="pill ${
-        r.status === 'Restored' ? 'green' : r.sos ? 'red' : 'amber'
-      }">${escapeHtml(r.status)}</span>
-    </div>
-
-    <p>${escapeHtml(r.barangay)} · ${escapeHtml(r.landmark)}</p>
-    <p>${new Date(r.created_at).toLocaleString()}</p>
-    <p>${escapeHtml(r.details || 'No additional details')}</p>
-  </div>`;
+  return `<div class="report-card"><div class="rc-head"><h4>${e(r.category)} · ${e(r.report_code)}</h4>
+    <span class="pill ${r.status === 'Restored' ? 'green' : r.sos ? 'red' : 'amber'}">${e(r.status)}</span></div>
+    <p>${e(r.barangay)} · ${e(r.landmark)}</p><p>${new Date(r.created_at).toLocaleString()}</p>
+    <p>${e(r.details || 'No additional details')}</p></div>`;
 }
 
-function myReports() {
-  const mine = reports.filter(r => r.user_id === current.id);
-
-  $('main').innerHTML =
-    header(
-      'My Reports',
-      'Track the status of reports you have submitted.'
-    ) +
-
-    (
-      mine.length
-        ? mine.map(reportCard).join('')
-        : `<div class="card empty">
-            No reports yet.
-            <button class="primary" onclick="openApp('report')">
-              File your first report
-            </button>
-          </div>`
-    );
+function statusPage() {
+  const m = mine();
+  const r = m.find(x => x.id === selectedReportId) || m[0];
+  if (!r) { $('main').innerHTML = header('Report Status', 'Track the current status of your reports.') +
+    `<div class="card empty">No reports yet.<br><br><button class="primary" onclick="openApp('report')">File a Report</button></div>`; return; }
+  const idx = r.status === 'Restored' ? 2 : r.status === 'In Progress' ? 1 : 0;
+  const steps = ['Reported', 'In Progress', 'Restoration'];
+  $('main').innerHTML = header('Report Status', 'Track the current status of your reports.') +
+    `<div class="card" style="max-width:760px"><h3>Report #${e(r.report_code)} · ${e(r.category)}</h3>
+      <p class="muted small">Submitted ${new Date(r.created_at).toLocaleString()} · ${e(r.barangay)}, ${e(r.landmark)}</p>
+      <div class="stepper">${steps.map((s, i) => `<div class="step ${i < idx || r.status === 'Restored' ? 'done' : i === idx ? 'now' : ''}"><i>${i < idx || r.status === 'Restored' ? '✓' : i + 1}</i>${s}</div>`).join('')}</div>
+      <p class="small" style="margin-top:14px">${r.eta_hours != null ? `Estimated restoration: ${e(r.eta_hours)} hour(s).` : 'Estimated restoration time is not yet available.'}</p>
+      <div class="notice ok" style="margin-top:12px">${r.status === 'Restored' ? 'Service has been restored.' : 'Your report is being processed. Please check again for updates.'}</div>
+      <button class="secondary" onclick="openApp('dashboard')">Back to Dashboard</button></div>
+    ${m.length > 1 ? `<div class="card mt" style="max-width:760px"><h3>All my reports</h3>${m.map(x => `<div onclick="selectedReportId='${x.id}';statusPage()" style="cursor:pointer">${reportCard(x)}</div>`).join('')}</div>` : ''}`;
 }
 
 function managePage() {
-  if (current.role !== 'admin') {
-    return openApp('dashboard');
-  }
-
-  $('main').innerHTML =
-    header(
-      'Manage Reports',
-      'Administrator workspace. Admin access is assigned in Supabase.'
-    ) +
-
-    (
-      reports.length
-        ? `<div class="card table-wrap">
-            <table>
-              <thead>
-                <tr>
-                  <th>Report</th>
-                  <th>User</th>
-                  <th>Category</th>
-                  <th>Status</th>
-                  <th>Priority</th>
-                  <th>ETA hours</th>
-                  <th>Save</th>
-                </tr>
-              </thead>
-
-              <tbody>
-                ${
-                  reports.map(r =>
-                    `<tr>
-                      <td>${escapeHtml(r.report_code)}</td>
-                      <td>${escapeHtml(r.user_name)}</td>
-                      <td>${escapeHtml(r.category)}</td>
-
-                      <td>
-                        <select id="st-${r.id}">
-                          ${
-                            ['Received', 'Queued', 'In Progress', 'Restored']
-                              .map(x =>
-                                `<option ${
-                                  r.status === x ? 'selected' : ''
-                                }>${x}</option>`
-                              ).join('')
-                          }
-                        </select>
-                      </td>
-
-                      <td>
-                        <select id="pr-${r.id}">
-                          ${
-                            ['Unassigned', 'High', 'Medium', 'Low']
-                              .map(x =>
-                                `<option ${
-                                  r.priority === x ? 'selected' : ''
-                                }>${x}</option>`
-                              ).join('')
-                          }
-                        </select>
-                      </td>
-
-                      <td>
-                        <input class="inline-input"
-                          id="eta-${r.id}" type="number"
-                          min="0" value="${r.eta_hours ?? ''}">
-                      </td>
-
-                      <td>
-                        <button class="primary"
-                          onclick="saveReport('${r.id}')">
-                          Save
-                        </button>
-                      </td>
-                    </tr>`
-                  ).join('')
-                }
-              </tbody>
-            </table>
-          </div>`
-
-        : `<div class="card empty">No reports received.</div>`
-    );
+  if (!isAdmin()) return openApp('dashboard');
+  const sel = (id, opts, val) => `<select id="${id}">${opts.map(x => `<option ${val === x ? 'selected' : ''}>${x}</option>`).join('')}</select>`;
+  $('main').innerHTML = header('Manage Reports', 'Update status, priority and ETA.') +
+    (reports.length ? `<div class="card table-wrap"><table><thead><tr><th>Report</th><th>User</th><th>Category</th><th>Status</th><th>Priority</th><th>ETA hrs</th><th></th></tr></thead><tbody>
+      ${reports.map(r => `<tr><td>${e(r.report_code)}</td><td>${e(r.user_name)}</td><td>${e(r.category)}</td>
+        <td>${sel('st-' + r.id, ['Received','Queued','In Progress','Restored'], r.status)}</td>
+        <td>${sel('pr-' + r.id, ['Unassigned','High','Medium','Low'], r.priority)}</td>
+        <td><input class="inline-input" id="eta-${r.id}" type="number" min="0" value="${r.eta_hours ?? ''}"></td>
+        <td><div class="actions"><button class="primary" onclick="saveReport('${r.id}')">Save</button>
+        <button class="secondary" onclick="viewReport('${r.id}')">View</button></div></td></tr>`).join('')}
+      </tbody></table></div>` : '<div class="card empty">No reports received.</div>');
 }
-
+function viewReport(id) {
+  const r = reports.find(x => x.id === id); if (!r) return;
+  $('modalContent').innerHTML = `<h3 style="margin-bottom:12px">Report Details</h3>` + reportCard(r) +
+    `<p class="small muted">Reporter: ${e(r.user_name)} (${e(r.user_email)})<br>Duration: ${e(r.duration_hours)} hr(s) · Priority: ${e(r.priority)}</p>`;
+  $('modal').classList.remove('hidden');
+}
+function closeModal() { $('modal').classList.add('hidden'); }
 async function saveReport(id) {
-  const etaValue = $(`eta-${id}`).value;
-
-  const update = {
-    status: $(`st-${id}`).value,
-    priority: $(`pr-${id}`).value,
-    eta_hours: etaValue === '' ? null : Number(etaValue)
-  };
-
-  const { error } = await supabaseClient
-    .from('reports')
-    .update(update)
-    .eq('id', id);
-
+  const eta = $(`eta-${id}`).value;
+  const { error } = await supabaseClient.from('reports')
+    .update({ status: $(`st-${id}`).value, priority: $(`pr-${id}`).value, eta_hours: eta === '' ? null : Number(eta) }).eq('id', id);
   if (error) return alert(error.message);
-
-  await loadReports();
-  render();
-
-  alert('Report updated.');
+  await loadReports(); render(); alert('Report updated.');
 }
 
 function realtimePage() {
-  const active = reports.filter(r => r.status !== 'Restored');
-
-  $('main').innerHTML =
-    header(
-      'Realtime Community View',
-      'Follow reported interruptions and system activity.'
-    ) +
-
-    `<div class="vtabs">
-      <button class="${!osView ? 'on' : ''}"
-        onclick="toggleView(false)">Story View</button>
-      <button class="${osView ? 'on' : ''}"
-        onclick="toggleView(true)">OS View</button>
-    </div>` +
-
-    (
-      !osView
-        ? `<div class="grid two">
-            ${card(
-              'Current community reports',
-              active.length
-                ? active.map(reportCard).join('')
-                : '<div class="empty">No active reports.</div>'
-            )}
-
-            ${card(
-              'How it works',
-              `<p class="small muted">
-                Reports enter the queue, are prioritized by the response team,
-                and move through the restoration process. Status changes are
-                reflected when the page refreshes.
-              </p>`
-            )}
-          </div>`
-
-        : osDashboard()
-    );
+  if (!isAdmin()) return openApp('dashboard');
+  const q = reports.filter(r => r.status === 'Queued'), run = reports.filter(r => r.status === 'In Progress'),
+    done = reports.filter(r => r.status === 'Restored'), act = reports.filter(r => r.status !== 'Restored');
+  const log = [`<span class="green">WATT-CH OS :: UTILITY RESPONSE KERNEL — ONLINE</span>`,
+    `[PROCESS] ${reports.length} report process(es) loaded`, `[READY] ${q.length} report(s) queued`,
+    `[RUNNING] ${run.length} report(s) in progress`, `[TERMINATED] ${done.length} report(s) restored`,
+    ...act.slice(0, 8).map(r => `[${r.status.toUpperCase()}] ${e(r.report_code)} · ${e(r.category)} · ${e(r.barangay)} · ${e(r.priority)}`)];
+  $('main').innerHTML = header('View Realtime Status', 'Monitor live utility status. Refreshes every 20 seconds.',
+      `<button class="secondary" onclick="refreshNow()">⟳ Refresh</button>`) +
+    `<div class="vtabs"><button class="${!storyView ? 'on' : ''}" onclick="setView(false)">All View</button>
+      <button class="${storyView ? 'on' : ''}" onclick="setView(true)">Story View</button></div>` +
+    (!storyView
+      ? `<div class="grid three">${metric('Ready queue', q.length, 'Waiting')}${metric('In progress', run.length, 'Being handled')}${metric('Restored', done.length, 'Closed')}</div>
+         <div class="mt">${card('Active complaints', act.length ? act.map(reportCard).join('') : '<div class="empty">No active reports.</div>')}</div>`
+      : card('System log', `<div class="terminal">${log.join('\n')}</div>`));
 }
-
-function toggleView(value) {
-  osView = value;
-  realtimePage();
-}
-
-function osDashboard() {
-  const queue = reports.filter(r => r.status === 'Queued');
-  const running = reports.filter(r => r.status === 'In Progress');
-  const completed = reports.filter(r => r.status === 'Restored');
-
-  return `<div class="grid three">
-      ${metric('Ready queue', queue.length, 'Reports waiting')}
-      ${metric('Running', running.length, 'Being handled')}
-      ${metric('Terminated', completed.length, 'Restored / closed')}
-    </div>
-
-    <div class="card" style="margin-top:16px">
-      <h3>Operating system activity log</h3>
-
-      <div class="terminal">
-        <span class="green">WATT-CH OS :: COMMUNITY RESPONSE KERNEL</span>
-        [PROCESS] ${reports.length} report process(es) loaded
-        [READY] ${queue.length} report(s) queued
-        [RUNNING] ${running.length} report(s) in progress
-        [BLOCKED] Reports awaiting external assistance are managed by the response team
-        [TERMINATED] ${completed.length} report(s) restored
-        [SECURITY] User and administrator access controlled by Supabase RLS
-      </div>
-    </div>`;
-}
+function setView(v) { storyView = v; realtimePage(); render_sidebar_only(); }
+function render_sidebar_only() { /* sidebar highlight depends on page, unchanged */ }
+async function refreshNow() { await loadReports(); realtimePage(); }
 
 function analysisPage() {
-  const total = reports.length;
-  const categories = ['Water', 'Electricity', 'Fire', 'Emergency SOS'];
-
-  const rows = categories.map(c => [
-    c,
-    reports.filter(r => r.category === c).length
-  ]);
-
-  $('main').innerHTML =
-    header(
-      'Reports Analysis',
-      'Summary based on reports stored in your Supabase database.'
-    ) +
-
-    `<div class="grid four">
-      ${metric('Total reports', total, 'All visible records')}
-      ${metric('Water', rows[0][1], 'Reports')}
-      ${metric('Electricity', rows[1][1], 'Reports')}
-      ${metric('Fire / SOS', rows[2][1] + rows[3][1], 'Reports')}
+  if (!isAdmin()) return openApp('dashboard');
+  const now = new Date(), months = [];
+  for (let i = 5; i >= 0; i--) { const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
+    months.push({ l: d.toLocaleString('en', { month: 'short' }), n: reports.filter(r => { const c = new Date(r.created_at); return c.getMonth() === d.getMonth() && c.getFullYear() === d.getFullYear(); }).length }); }
+  const max = Math.max(1, ...months.map(m => m.n));
+  const byB = barangays.map(b => [b, reports.filter(r => r.barangay === b).length]).sort((a, b) => b[1] - a[1]);
+  const top = byB[0], total = reports.length, cats = ['Water','Electricity','Fire','Emergency SOS'];
+  $('main').innerHTML = header('View Analysis', 'Analyze data and get insights.') +
+    `<div class="grid two">
+      ${card('Report Frequency (Last 6 Months)', `<div class="chart">${months.map(m => `<div>${m.n}<i style="height:${m.n / max * 100}%"></i>${m.l}</div>`).join('')}</div>`)}
+      ${card('Barangays by Frequent Outages', byB.slice(0, 5).map(([b, n]) => `<div class="statusline"><b style="width:120px">${e(b)}</b><div class="bar" style="flex:1"><i style="width:${total ? Math.round(n / total * 100) : 0}%"></i></div><span>${n}</span></div>`).join(''))}
     </div>
-
-    <div class="grid two" style="margin-top:16px">
-      ${card(
-        'Reports by category',
-        rows.map(([name, n]) =>
-          `<div class="statusline">
-            <b style="width:120px">${name}</b>
-            <div class="bar" style="flex:1">
-              <i style="width:${
-                total ? Math.round(n / total * 100) : 0
-              }%"></i>
-            </div>
-            <span>${n}</span>
-          </div>`
-        ).join('')
-      )}
-
-      ${card(
-        'Report status',
-        ['Received', 'Queued', 'In Progress', 'Restored']
-          .map(s =>
-            `<p class="statusline">
-              <b>${s}</b>
-              <span class="pill">
-                ${reports.filter(r => r.status === s).length}
-              </span>
-            </p>`
-          ).join('')
-      )}
-    </div>
-
-    <p class="footer-note">
-      These figures are calculated from the records your account is permitted
-      to view. They are not live utility telemetry.
-    </p>`;
+    <div class="grid two mt">
+      ${card('Priority Recommendation', top && top[1] ? `<p class="small"><b>${e(top[0])}</b> has the highest number of reports (${top[1]}). Prioritize inspection and restoration here.</p>` : '<div class="empty">Not enough data yet.</div>')}
+      ${card('Report Insights', cats.map(c => { const n = reports.filter(r => r.category === c).length; return `<div class="statusline"><b style="width:120px">${c}</b><div class="bar" style="flex:1"><i style="width:${total ? Math.round(n / total * 100) : 0}%"></i></div><span>${n}</span></div>`; }).join(''))}
+    </div>`;
 }
 
 async function sendSOS() {
   if (!current) return alert('Please sign in first.');
-
-  if (!confirm(
-    'Send an Emergency SOS report now? Use this only for an urgent emergency.'
-  )) return;
-
+  if (!confirm('Send an Emergency SOS now? Use only for urgent emergencies.')) return;
+  let loc = '';
   try {
-    if (navigator.geolocation) {
-      const position = await new Promise((resolve, reject) =>
-        navigator.geolocation.getCurrentPosition(
-          resolve,
-          reject,
-          { timeout: 8000 }
-        )
-      );
-
-      locationText =
-        `${position.coords.latitude.toFixed(5)}, ${
-          position.coords.longitude.toFixed(5)
-        }`;
-    }
-  } catch (_) {
-    locationText = 'Location permission not granted';
-  }
-
-  await submitReport(true);
-}
-
-function showModal(html) {
-  $('modalContent').innerHTML = html;
-  $('modal').classList.remove('hidden');
-}
-
-function closeModal() {
-  $('modal').classList.add('hidden');
+    const p = await new Promise((res, rej) => navigator.geolocation.getCurrentPosition(res, rej, { timeout: 8000 }));
+    loc = `${p.coords.latitude.toFixed(5)}, ${p.coords.longitude.toFixed(5)}`;
+  } catch (_) { loc = 'Location permission not granted'; }
+  await submitReport(true, loc);
 }
 
 function bootSupabase() {
-  if (
-    !window.WATTCH_SUPABASE_URL ||
-    !window.WATTCH_SUPABASE_ANON_KEY
-  ) {
-    msg('Supabase configuration is missing. Check config.js.');
-    return;
-  }
-
+  if (!window.WATTCH_SUPABASE_URL || !window.WATTCH_SUPABASE_ANON_KEY) { msg('Supabase configuration is missing. Check config.js.'); return; }
   $('createForm').addEventListener('submit', createAccount);
   $('loginForm').addEventListener('submit', login);
-
-  supabaseClient.auth.getSession().then(({ data, error }) => {
-    if (error) console.error(error);
-
-    if (data?.session?.user) {
-      loadUserAndOpen(data.session.user).catch(e => {
-        console.error(e);
-        showAuth('login');
-        msg(e.message);
-      });
-    } else {
-      showAuth('create');
+  supabaseClient.auth.getSession().then(async ({ data }) => {
+    const user = data?.session?.user;
+    if (user && localStorage.getItem('wattch_remember') === '0' && !sessionStorage.getItem('wattch_active')) {
+      await supabaseClient.auth.signOut(); return showAuth('login');
     }
+    if (user) loadUserAndOpen(user).catch(err => { console.error(err); showAuth('login'); msg(err.message); });
+    else showAuth('create');
   });
-
-  supabaseClient.auth.onAuthStateChange((event, session) => {
-    if (event === 'SIGNED_OUT') {
-      current = null;
-      reports = [];
-      $('app').classList.add('hidden');
-      showAuth('create');
-    }
-
-    if (event === 'SIGNED_IN' && session?.user && !current) {
-      loadUserAndOpen(session.user).catch(e => {
-        console.error(e);
-        msg(e.message);
-      });
-    }
+  supabaseClient.auth.onAuthStateChange(ev => {
+    if (ev === 'SIGNED_OUT') { current = null; reports = []; showAuth('login'); }
   });
 }
-
 document.addEventListener('DOMContentLoaded', bootSupabase);
