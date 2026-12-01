@@ -648,7 +648,7 @@ function verificationPage() {
         <input id="verifyLocation" value="${e(v.location || '')}" placeholder="Detect, or tap the map">
         <button type="button" class="secondary" onclick="detectLocation()">📍 Detect Location</button></div>
       <div class="card vcard"><h3>Selfie (live check)</h3><div class="photo"><img id="selfiePrev" alt=""><span>🙂</span></div>
-        <p id="selfieResult" class="small muted">You will be asked to blink and turn your head.</p>
+        <p id="selfieResult" class="small muted">You will be asked to turn your head.</p>
         <button type="button" id="selfieBtn" class="secondary" onclick="openCamera('selfie')">📷 Start Face Check</button></div>
       <div class="card vcard"><h3>Valid ID</h3><div class="photo"><img id="idPrev" alt=""><span>🪪</span></div>
         <p id="idResult" class="small muted">Do the selfie first. Your ID photo must match your face.</p>
@@ -731,9 +731,8 @@ async function openCamera(kind) {
 async function runLiveness(v) {
   const opts = new faceapi.TinyFaceDetectorOptions({ inputSize: 320, scoreThreshold: .5 });
   const turn = Math.random() < .5 ? 'left' : 'right';
-  const steps = [['blink', '👁 Blink your eyes'], ['turn', `↩ Slowly turn your head to your ${turn.toUpperCase()}`], ['center', '🙂 Now look straight at the camera']];
-  const d = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
-  let i = 0, closed = false, t0 = Date.now();
+  const steps = [['turn', `↩ Slowly turn your head to your ${turn.toUpperCase()}`], ['center', '🙂 Now look straight at the camera']];
+    let i = 0, t0 = Date.now();
   msgCam(steps[0][1]);
   while (camStream && $('camVideo') === v) {
     await new Promise(r => setTimeout(r, 140));
@@ -743,13 +742,11 @@ async function runLiveness(v) {
     if (Date.now() - t0 > 30000) { closeModal(); return alert('The face check timed out. Please try again in good light.'); }
     if (!det) { msgCam('No face found. Center your face in the oval.'); continue; }
     const p = det.landmarks.positions;
-    const ear = ((d(p[37], p[41]) + d(p[38], p[40])) / (2 * d(p[36], p[39])) + (d(p[43], p[47]) + d(p[44], p[46])) / (2 * d(p[42], p[45]))) / 2;
     const yaw = (p[30].x - p[0].x) / (p[16].x - p[0].x);
     const k = steps[i][0];
     let ok = false;
-    if (k === 'blink') { if (ear < .21) closed = true; else if (closed && ear > .25) ok = true; }
-    else if (k === 'turn') ok = turn === 'left' ? yaw > .64 : yaw < .36;
-    else ok = yaw > .45 && yaw < .55 && ear > .25;
+    if (k === 'turn') ok = turn === 'left' ? yaw > .64 : yaw < .36;
+    else ok = yaw > .42 && yaw < .58;
     if (!ok) { msgCam(steps[i][1]); continue; }
     i++; t0 = Date.now();
     if (i < steps.length) { msgCam('✓ Good. ' + steps[i][1]); continue; }
@@ -759,7 +756,7 @@ async function runLiveness(v) {
     if (!full) { i = steps.length - 1; msgCam('Hold still and look straight at the camera.'); continue; }
     selfieDesc = full.descriptor;
     files.selfie = new File([await blobOf(c)], 'selfie.jpg', { type: 'image/jpeg' });
-    verifyChecks.liveness = { passed: true, challenges: ['blink', 'turn_' + turn], at: new Date().toISOString() };
+    verifyChecks.liveness = { passed: true, challenges: ['turn_' + turn], at: new Date().toISOString() };
     files.validId = null; delete verifyChecks.face_match;
     $('selfiePrev').src = URL.createObjectURL(files.selfie);
     $('selfieResult').textContent = '✓ Live person check passed.';
