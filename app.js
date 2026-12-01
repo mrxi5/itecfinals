@@ -144,6 +144,7 @@ function openApp(next) {
 function render() {
   if (!current) return;
   updateBell();
+  killMap();
   const nav = isAdmin()
     ? [['dashboard','🏠','Dashboard'],['active','⚙️','View Active Activity'],['manage','📋','Manage Reports'],['realtime','🖥','View Realtime Status'],['analysis','📊','View Analysis']]
     : [['dashboard','🏠','Dashboard'],['report','📄','File a Report'],['status','📊','Report Status']];
@@ -198,43 +199,13 @@ function adminDashboard() {
       ${card('Barangay Status', `<div class="table-wrap"><table style="min-width:0"><thead><tr><th>Barangay</th><th>Water Status</th><th>Electricity Status</th></tr></thead><tbody>
         ${barangays.map(b => `<tr><td>${e(b)}</td>${['Water', 'Electricity'].map(c => { const p = pctB(c, b); return `<td><span class="pill ${lvl(p)}">${p}%</span></td>`; }).join('')}</tr>`).join('')}
         </tbody></table></div>`)}
-      ${card('Live Map', `<div class="map">${barangays.map(b => `<div class="${statusOf('Water', b) || statusOf('Electricity', b) ? 'bad' : ''}">${e(b)}</div>`).join('')}</div>
-        <p class="footer-note">Red = active outage reported. Green = normal.</p>`)}
+      ${card('Live Map', `<div id="liveMap" class="mapbox big" style="height:330px"></div><p class="footer-note">Dots show active reports (blue = water, amber = electricity, red = fire). Click a dot for details.</p>`)}
     </div>`;
-}
-function verificationPage() {
-  const v = current.verification || {};
-  const up = (id, title, icon, prev, key) => `<div class="card vcard"><h3>${title}</h3><div class="photo"><img id="${prev}" alt=""><span>${icon}</span></div>
-    <input id="${id}" type="file" hidden accept="image/jpeg,image/png,image/webp" onchange="setFile('${key}',this.files[0],'${prev}')">
-    <button type="button" class="secondary" onclick="$('${id}').click()">Upload / Retake</button></div>`;
-  $('main').innerHTML = `<div class="verify-head"><div class="shield">🛡</div><h1>Account Verification</h1>
-    <p>To fully access the system, please complete your verification.</p></div>
-    ${current.verified ? '<div class="notice ok" style="text-align:center">Your account is verified. You can submit reports.</div>' : ''}
-    <div class="grid four verify-grid">
-      <div class="card vcard"><h3>Location</h3><div class="mapbox">📍</div>
-        <input id="verifyLocation" value="${e(v.location || '')}" placeholder="Detect or type your location">
-        <button type="button" class="secondary" onclick="detectLocation()">Detect Location</button></div>
-      ${up('selfieIn', 'Selfie', '🙂', 'selfiePrev', 'selfie')}
-      ${up('idIn', 'Valid ID', '🪪', 'idPrev', 'validId')}
-      <div class="card vcard"><h3>Terms &amp; Conditions</h3><p class="muted small">Please read and accept before submitting.</p>
-        <label class="checkline"><input type="checkbox" id="termsCheck"> I agree to the Terms and Conditions</label>
-        <button type="button" class="text-button" onclick="viewTerms()">View Terms</button></div>
-    </div>
-    <div style="text-align:center;margin-top:20px"><button id="verifyBtn" class="primary" style="padding:14px 60px" onclick="submitVerification()">Submit Verification</button></div>`;
+  drawLiveMap();
 }
 function viewTerms() {
   $('modalContent').innerHTML = `<h3 style="margin-bottom:12px">Terms &amp; Conditions</h3><p class="small muted">By submitting verification you confirm the information is accurate, that your selfie and ID belong to you, and that they will be stored in a private bucket and used only to verify your account. False reports may lead to account suspension.</p>`;
   $('modal').classList.remove('hidden');
-}
-function setFile(k, f, prev) {
-  files[k] = f || null;
-  if (f) { $(prev).src = URL.createObjectURL(f); }
-}
-function detectLocation() {
-  if (!navigator.geolocation) return alert('Location is not supported on this device.');
-  navigator.geolocation.getCurrentPosition(
-    p => { $('verifyLocation').value = `${p.coords.latitude.toFixed(5)}, ${p.coords.longitude.toFixed(5)}`; },
-    () => alert('Could not detect location. Please type it manually.'), { timeout: 8000 });
 }
 async function submitVerification() {
   if (!$('verifyLocation').value.trim()) return alert('Please enter or detect your location.');
@@ -251,7 +222,7 @@ async function submitVerification() {
       if (error) throw error;
       up[k] = path;
     }
-    const verification = { location: $('verifyLocation').value.trim(), ...up, submitted_at: new Date().toISOString(), terms_accepted: true };
+    const verification = { location: $('verifyLocation').value.trim(), lat: verifyCoords ? verifyCoords[0] : null, lng: verifyCoords ? verifyCoords[1] : null, captured_via: 'camera', ...up, submitted_at: new Date().toISOString(), terms_accepted: true };
     const { error } = await supabaseClient.rpc('submit_verification', { v: verification });
     if (error) throw error;
     const { data: chk } = await supabaseClient.from('profiles').select('verified').eq('id', current.id).single();
@@ -274,6 +245,7 @@ function filePage() {
         <div class="field"><label>📍 Location</label><select id="reportBarangay">${barangays.map(b => `<option>${e(b)}</option>`).join('')}</select></div>
         <div class="field"><label>🏢 Landmark</label><select id="reportLandmark" onchange="landmarkChange(this.value)">${LANDMARKS.map(l => `<option>${l}</option>`).join('')}</select>
           <input id="reportLandmarkOther" class="hidden" placeholder="Type the street, purok or landmark"></div></div>
+      <button type="button" id="pinBtn" class="secondary" style="margin-bottom:14px" onclick="pinMyLocation()">📍 Pin my exact location (optional)</button>
       <div class="dur"><div class="clock">🕒</div><div><b>Current Outage Duration</b>
         <div class="formrow" style="margin:10px 0 6px"><input id="reportDuration" type="number" min="0" step="0.5" value="2"><select id="reportUnit"><option>Hours</option><option>Days</option></select></div>
         <small class="muted">(e.g. 2 Hours, 1 Day, 3 Days)</small></div></div>
@@ -309,11 +281,13 @@ async function submitReport(isSOS = false, loc = '') {
     status: 'Received', priority: 'Unassigned', eta_hours: null, sos: !!isSOS
   };
   if (!isSOS && !p.landmark) return alert('Please enter a landmark.');
+  const pin = isSOS ? sosCoords : reportCoords;
+  if (pin) { p.lat = pin[0]; p.lng = pin[1]; }
   try {
     const { data, error } = await supabaseClient.from('reports').insert(p).select().single();
     if (error) throw error;
     await loadReports();
-    selectedReportId = data.id;
+    selectedReportId = data.id; reportCoords = null; sosCoords = null;
     alert(isSOS ? 'SOS sent.' : 'Your report has been submitted.');
     openApp('status');
   } catch (err) { alert(err.message || 'Could not submit report.'); }
@@ -410,8 +384,7 @@ function manageDetail() {
         ${row('📍', 'Location', e(r.landmark) + ', ' + e(r.barangay))}${row('⚑', 'Priority', `<span class="pill ${prCls(r.priority)}">${e(r.priority)}</span>`)}
         ${row('⏱', 'Duration', e(r.duration_hours) + ' hrs')}${row('📅', 'Submitted At', new Date(r.created_at).toLocaleString())}
         ${row('◉', 'Status', `<span class="pill ${stCls(r)}">${e(admSt(r))}</span>`)}${row('📝', 'Description', e(r.details || 'No description'))}</div>`)}
-      ${card('📍 Location Map', `<div class="mapbox big"><div id="mapInner" class="mapin"><span class="maptag">${e(r.barangay)}<br><small>${e(r.landmark)}</small></span><span class="pin">📍</span></div>
-        <div class="zoom"><button onclick="mapZoom(.25)">+</button><button onclick="mapZoom(-.25)">−</button></div></div>`)}
+      ${card('📍 Location Map', `<div id="detailMap" class="mapbox big"></div>`)}
       ${card('🕒 Update Report Status', `<div class="field"><label>Estimated ${word}</label><div class="formrow"><input id="dEta" type="number" min="0" step="0.5" value="${r.eta_hours ?? ''}"><select id="dUnit"><option>Hours</option><option>Days</option></select></div></div>
         <div class="field"><label>Priority</label><select id="dPri">${opt(['Unassigned', 'High', 'Medium', 'Low'].map(x => [x, x]), r.priority)}</select></div>
         <div class="field"><label>Current Status</label><select id="dStatus">${opt([['Received', 'Pending'], ['Queued', 'On Hold'], ['In Progress', 'In Progress'], ['Restored', doneWord(r)]], r.status)}</select></div>
@@ -420,6 +393,7 @@ function manageDetail() {
         <div class="note" style="margin-top:12px">ℹ This report will be updated automatically once the ${word.toLowerCase()} is completed.</div>`)}
     </div>
     <div class="mt">${card('🕘 Report History', hist.map(h => `<div class="hist">● ${new Date(h.t).toLocaleString()} — ${e(h.text)}</div>`).join(''))}</div>`;
+  coordsFor(r).then(c => { const mp = mountMap('detailMap', c, 16); if (!mp) return; L.marker(c).addTo(mp).bindPopup(`<b>${e(r.report_code)}</b><br>${e(r.barangay)} · ${e(r.landmark)}`).openPopup(); });
 }
 
 async function saveDetail(id) {
@@ -442,7 +416,7 @@ function viewReport(id) {
     `<p class="small muted">Reporter: ${e(r.user_name)} (${e(r.user_email)})<br>Duration: ${e(r.duration_hours)} hr(s) · Priority: ${e(r.priority)}</p>`;
   $('modal').classList.remove('hidden');
 }
-function closeModal() { $('modal').classList.add('hidden'); }
+function closeModal() { stopCam(); $('modal').classList.add('hidden'); }
 async function saveReport(id) {
   const eta = $(`eta-${id}`).value;
   const { error } = await supabaseClient.from('reports')
@@ -596,9 +570,134 @@ async function sendSOS() {
   let loc = '';
   try {
     const p = await new Promise((res, rej) => navigator.geolocation.getCurrentPosition(res, rej, { timeout: 8000 }));
-    loc = `${p.coords.latitude.toFixed(5)}, ${p.coords.longitude.toFixed(5)}`;
+    loc = `${p.coords.latitude.toFixed(5)}, ${p.coords.longitude.toFixed(5)}`; sosCoords = [p.coords.latitude, p.coords.longitude];
   } catch (_) { loc = 'Location permission not granted'; }
   await submitReport(true, loc);
+}
+
+/* ===== REAL MAPS (Leaflet + OpenStreetMap) ===== */
+const TERNATE = [14.2861, 120.7186];
+let activeMap = null, verifyMarker = null, verifyCoords = null, reportCoords = null, sosCoords = null, camStream = null;
+let geoCache = {};
+try { geoCache = JSON.parse(localStorage.getItem('wattch_geo') || '{}'); } catch (_) {}
+
+function killMap() { if (activeMap) { try { activeMap.remove(); } catch (_) {} activeMap = null; } verifyMarker = null; }
+function mountMap(id, center = TERNATE, zoom = 14) {
+  killMap();
+  if (!window.L || !$(id)) return null;
+  const m = L.map(id).setView(center, zoom);
+  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '&copy; OpenStreetMap contributors' }).addTo(m);
+  activeMap = m;
+  setTimeout(() => m.invalidateSize(), 200);
+  return m;
+}
+async function geoBarangay(b) {
+  if (geoCache[b]) return geoCache[b];
+  try {
+    const res = await fetch(`https://nominatim.openstreetmap.org/search?format=json&limit=1&countrycodes=ph&q=${encodeURIComponent(b + ', Ternate, Cavite')}`);
+    const j = await res.json();
+    if (j[0]) {
+      const c = [Number(j[0].lat), Number(j[0].lon)];
+      if (c[0] > 14.2 && c[0] < 14.37 && c[1] > 120.62 && c[1] < 120.8) {   // must be inside Ternate
+        geoCache[b] = c; localStorage.setItem('wattch_geo', JSON.stringify(geoCache)); return c;
+      }
+    }
+  } catch (_) {}
+  return TERNATE;
+}
+async function coordsFor(r) { return (r.lat != null && r.lng != null) ? [Number(r.lat), Number(r.lng)] : geoBarangay(r.barangay); }
+
+async function drawLiveMap() {
+  const m = mountMap('liveMap', TERNATE, 13); if (!m) return;
+  const pts = [];
+  for (const r of reports.filter(x => x.status !== 'Restored')) {
+    let c = await coordsFor(r); if (activeMap !== m) return;
+    if (r.lat == null) c = [c[0] + ((r.id.charCodeAt(0) % 7) - 3) * 0.0004, c[1] + ((r.id.charCodeAt(1) % 7) - 3) * 0.0004];
+    L.circleMarker(c, { radius: 10, color: catColor(r.category), fillColor: catColor(r.category), fillOpacity: .7 }).addTo(m)
+      .bindPopup(`<b>${e(r.category)}</b><br>${e(r.report_code)}<br>${e(r.barangay)} · ${e(r.landmark)}`);
+    pts.push(c);
+  }
+  if (pts.length > 1) m.fitBounds(pts, { padding: [30, 30], maxZoom: 16 }); else if (pts.length === 1) m.setView(pts[0], 15);
+}
+
+function pinMyLocation() {
+  if (!navigator.geolocation) return alert('Location is not supported on this device.');
+  navigator.geolocation.getCurrentPosition(p => {
+    reportCoords = [p.coords.latitude, p.coords.longitude];
+    $('pinBtn').textContent = '✓ Location pinned';
+  }, () => alert('Could not get your location. Allow location access and try again.'), { timeout: 10000 });
+}
+
+/* ===== VERIFICATION: real map + camera only ===== */
+function verificationPage() {
+  const v = current.verification || {};
+  verifyCoords = (v.lat != null && v.lng != null) ? [v.lat, v.lng] : null;
+  $('main').innerHTML = `<div class="verify-head"><div class="shield">🛡</div><h1>Account Verification</h1>
+    <p>To fully access the system, please complete your verification.</p></div>
+    ${current.verified ? '<div class="notice ok" style="text-align:center">Your account is verified. You can submit reports.</div>' : ''}
+    <div class="grid four verify-grid">
+      <div class="card vcard"><h3>Location</h3><div id="verifyMap" class="mapbox big" style="height:150px"></div>
+        <input id="verifyLocation" value="${e(v.location || '')}" placeholder="Detect, or tap the map">
+        <button type="button" class="secondary" onclick="detectLocation()">📍 Detect Location</button></div>
+      <div class="card vcard"><h3>Selfie</h3><div class="photo"><img id="selfiePrev" alt=""><span>🙂</span></div>
+        <button type="button" id="selfieBtn" class="secondary" onclick="openCamera('selfie')">📷 Take Selfie</button></div>
+      <div class="card vcard"><h3>Valid ID</h3><div class="photo"><img id="idPrev" alt=""><span>🪪</span></div>
+        <button type="button" id="idBtn" class="secondary" onclick="openCamera('id')">📷 Scan ID</button></div>
+      <div class="card vcard"><h3>Terms &amp; Conditions</h3><p class="muted small">Please read and accept before submitting.</p>
+        <label class="checkline"><input type="checkbox" id="termsCheck"> I agree to the Terms and Conditions</label>
+        <button type="button" class="text-button" onclick="viewTerms()">View Terms</button></div>
+    </div>
+    <div style="text-align:center;margin-top:20px"><button id="verifyBtn" class="primary" style="padding:14px 60px" onclick="submitVerification()">Submit Verification</button></div>`;
+  const m = mountMap('verifyMap', verifyCoords || TERNATE, verifyCoords ? 16 : 13);
+  if (m) {
+    if (verifyCoords) setVerifyPoint(verifyCoords);
+    m.on('click', ev => setVerifyPoint([ev.latlng.lat, ev.latlng.lng]));
+  }
+}
+function setVerifyPoint(c) {
+  verifyCoords = c;
+  if (!activeMap) return;
+  if (verifyMarker) verifyMarker.setLatLng(c);
+  else {
+    verifyMarker = L.marker(c, { draggable: true }).addTo(activeMap);
+    verifyMarker.on('dragend', () => setVerifyPoint([verifyMarker.getLatLng().lat, verifyMarker.getLatLng().lng]));
+  }
+  $('verifyLocation').value = `${c[0].toFixed(5)}, ${c[1].toFixed(5)}`;
+}
+function detectLocation() {
+  if (!navigator.geolocation) return alert('Location is not supported on this device.');
+  navigator.geolocation.getCurrentPosition(p => {
+    const c = [p.coords.latitude, p.coords.longitude];
+    setVerifyPoint(c); if (activeMap) activeMap.setView(c, 17);
+  }, () => alert('Could not detect location. Tap the map to place the pin instead.'), { timeout: 10000 });
+}
+
+function stopCam() { if (camStream) { camStream.getTracks().forEach(t => t.stop()); camStream = null; } }
+async function openCamera(kind) {
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return alert('Camera is not available. Open the site over HTTPS in a browser that supports the camera.');
+  try {
+    camStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: kind === 'selfie' ? 'user' : 'environment', width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });
+  } catch (_) { return alert('Camera access was blocked. Allow the camera in your browser settings, then try again.'); }
+  const selfie = kind === 'selfie';
+  $('modalContent').innerHTML = `<h3 style="margin-bottom:6px">${selfie ? '🙂 Take a selfie' : '🪪 Scan your valid ID'}</h3>
+    <p class="small muted" style="margin-bottom:10px">${selfie ? 'Face the camera in good light. Photos from your gallery are not accepted.' : 'Hold your real, physical ID inside the frame. Uploaded photos or screenshots are not accepted.'}</p>
+    <div class="cam"><video id="camVideo" autoplay playsinline muted class="${selfie ? 'mirror' : ''}"></video><div class="cam-guide ${selfie ? 'oval' : 'card-frame'}"></div></div>
+    <div class="actions" style="margin-top:12px;justify-content:center"><button class="primary" onclick="snap('${kind}')">📷 Capture</button><button class="secondary" onclick="closeModal()">Cancel</button></div>`;
+  $('modal').classList.remove('hidden');
+  $('camVideo').srcObject = camStream;
+}
+function snap(kind) {
+  const v = $('camVideo');
+  if (!v || !v.videoWidth) return alert('The camera is still starting. Try again in a second.');
+  const c = document.createElement('canvas'); c.width = v.videoWidth; c.height = v.videoHeight;
+  c.getContext('2d').drawImage(v, 0, 0);
+  c.toBlob(b => {
+    const key = kind === 'selfie' ? 'selfie' : 'validId';
+    files[key] = new File([b], `${kind}.jpg`, { type: 'image/jpeg' });
+    $(kind === 'selfie' ? 'selfiePrev' : 'idPrev').src = URL.createObjectURL(b);
+    $(kind === 'selfie' ? 'selfieBtn' : 'idBtn').textContent = '📷 Retake';
+    closeModal();
+  }, 'image/jpeg', .9);
 }
 
 function bootSupabase() {
