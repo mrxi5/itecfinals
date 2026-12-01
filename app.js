@@ -146,7 +146,7 @@ function render() {
   updateBell();
   killMap();
   const nav = isAdmin()
-    ? [['dashboard','🏠','Dashboard'],['active','⚙️','View Active Activity'],['manage','📋','Manage Reports'],['realtime','🖥','View Realtime Status'],['analysis','📊','View Analysis']]
+    ? [['dashboard','🏠','Dashboard'],['active','⚙️','View Active Activity'],['manage','📋','Manage Reports'],['verify','🛡','Verifications'],['realtime','🖥','View Realtime Status'],['analysis','📊','View Analysis']]
     : [['dashboard','🏠','Dashboard'],['report','📄','File a Report'],['status','📊','Report Status']];
   if (!isAdmin() && !current.verified) nav.splice(1, 0, ['verification','✅','Verification']);
 
@@ -156,7 +156,7 @@ function render() {
     `<button class="navbtn out" onclick="logout()"><span>🚪</span>Logout</button>`;
 
   const views = { dashboard: isAdmin() ? adminDashboard : userDashboard, verification: verificationPage, report: filePage,
-    status: statusPage, active: activePage, manage: managePage, realtime: realtimePage, analysis: analysisPage };
+    status: statusPage, active: activePage, verify: verifyAdminPage, manage: managePage, realtime: realtimePage, analysis: analysisPage };
   (views[page] || (isAdmin() ? adminDashboard : userDashboard))();
 }
 
@@ -209,7 +209,8 @@ function viewTerms() {
 }
 async function submitVerification() {
   if (!$('verifyLocation').value.trim()) return alert('Please enter or detect your location.');
-  if (!files.selfie || !files.validId) return alert('Please upload both a selfie and a valid ID.');
+  if (!files.selfie || !files.validId) return alert('Please complete the live face check and scan your ID.');
+  if (!verifyChecks.liveness || !verifyChecks.face_match) return alert('Both the live check and the ID face match must pass.');
   if (!$('termsCheck').checked) return alert('Please agree to the Terms & Conditions.');
   const btn = $('verifyBtn'); btn.disabled = true; btn.textContent = 'Uploading…';
   try {
@@ -222,15 +223,13 @@ async function submitVerification() {
       if (error) throw error;
       up[k] = path;
     }
-    const verification = { location: $('verifyLocation').value.trim(), lat: verifyCoords ? verifyCoords[0] : null, lng: verifyCoords ? verifyCoords[1] : null, captured_via: 'camera', ...up, submitted_at: new Date().toISOString(), terms_accepted: true };
+    const verification = { location: $('verifyLocation').value.trim(), lat: verifyCoords ? verifyCoords[0] : null, lng: verifyCoords ? verifyCoords[1] : null, captured_via: 'camera', checks: verifyChecks, ...up, submitted_at: new Date().toISOString(), terms_accepted: true };
     const { error } = await supabaseClient.rpc('submit_verification', { v: verification });
     if (error) throw error;
-    const { data: chk } = await supabaseClient.from('profiles').select('verified').eq('id', current.id).single();
-    if (!chk || !chk.verified) throw new Error('Verification was not saved. Please run the updated schema.sql in Supabase, then try again.');
-    current.verification = verification; current.verified = true;
+    current.verification = { ...verification, status: 'pending' };
     files = { selfie: null, validId: null };
-    alert('Verification submitted. Your account is now verified.');
-    openApp('dashboard');
+    alert('Submitted! An admin will review your selfie and ID. You can file reports once you are approved.');
+    openApp('verification');
   } catch (err) { alert(err.message || 'Verification failed.'); btn.disabled = false; btn.textContent = 'Submit Verification'; }
 }
 
@@ -632,28 +631,40 @@ function pinMyLocation() {
 /* ===== VERIFICATION: real map + camera only ===== */
 function verificationPage() {
   const v = current.verification || {};
+  if (!current.verified && v.status === 'pending') {
+    $('main').innerHTML = `<div class="verify-head"><div class="shield">⏳</div><h1>Verification under review</h1>
+      <p>An admin is checking your selfie and ID. You can file reports once you are approved.</p></div>
+      <div style="text-align:center"><button class="primary" onclick="checkStatus()">Check status</button></div>`;
+    killMap(); return;
+  }
+  files = { selfie: null, validId: null }; selfieDesc = null; verifyChecks = {};
   verifyCoords = (v.lat != null && v.lng != null) ? [v.lat, v.lng] : null;
   $('main').innerHTML = `<div class="verify-head"><div class="shield">🛡</div><h1>Account Verification</h1>
     <p>To fully access the system, please complete your verification.</p></div>
+    ${v.status === 'rejected' ? `<div class="notice error" style="text-align:center">Your last verification was rejected: ${e(v.review_note || 'please try again')}</div>` : ''}
     ${current.verified ? '<div class="notice ok" style="text-align:center">Your account is verified. You can submit reports.</div>' : ''}
     <div class="grid four verify-grid">
       <div class="card vcard"><h3>Location</h3><div id="verifyMap" class="mapbox big" style="height:150px"></div>
         <input id="verifyLocation" value="${e(v.location || '')}" placeholder="Detect, or tap the map">
         <button type="button" class="secondary" onclick="detectLocation()">📍 Detect Location</button></div>
-      <div class="card vcard"><h3>Selfie</h3><div class="photo"><img id="selfiePrev" alt=""><span>🙂</span></div>
-        <button type="button" id="selfieBtn" class="secondary" onclick="openCamera('selfie')">📷 Take Selfie</button></div>
+      <div class="card vcard"><h3>Selfie (live check)</h3><div class="photo"><img id="selfiePrev" alt=""><span>🙂</span></div>
+        <p id="selfieResult" class="small muted">You will be asked to blink and turn your head.</p>
+        <button type="button" id="selfieBtn" class="secondary" onclick="openCamera('selfie')">📷 Start Face Check</button></div>
       <div class="card vcard"><h3>Valid ID</h3><div class="photo"><img id="idPrev" alt=""><span>🪪</span></div>
+        <p id="idResult" class="small muted">Do the selfie first. Your ID photo must match your face.</p>
         <button type="button" id="idBtn" class="secondary" onclick="openCamera('id')">📷 Scan ID</button></div>
       <div class="card vcard"><h3>Terms &amp; Conditions</h3><p class="muted small">Please read and accept before submitting.</p>
         <label class="checkline"><input type="checkbox" id="termsCheck"> I agree to the Terms and Conditions</label>
         <button type="button" class="text-button" onclick="viewTerms()">View Terms</button></div>
     </div>
-    <div style="text-align:center;margin-top:20px"><button id="verifyBtn" class="primary" style="padding:14px 60px" onclick="submitVerification()">Submit Verification</button></div>`;
+    <div style="text-align:center;margin-top:20px"><button id="verifyBtn" class="primary" style="padding:14px 60px" onclick="submitVerification()">Submit for Review</button></div>`;
   const m = mountMap('verifyMap', verifyCoords || TERNATE, verifyCoords ? 16 : 13);
-  if (m) {
-    if (verifyCoords) setVerifyPoint(verifyCoords);
-    m.on('click', ev => setVerifyPoint([ev.latlng.lat, ev.latlng.lng]));
-  }
+  if (m) { if (verifyCoords) setVerifyPoint(verifyCoords); m.on('click', ev => setVerifyPoint([ev.latlng.lat, ev.latlng.lng])); }
+}
+async function checkStatus() {
+  const { data } = await supabaseClient.from('profiles').select('*').eq('id', current.id).single();
+  if (data) current = { ...current, ...data };
+  current.verified ? (alert('You are verified!'), openApp('dashboard')) : (alert(current.verification?.status === 'rejected' ? 'Your verification was rejected.' : 'Still under review.'), openApp('verification'));
 }
 function setVerifyPoint(c) {
   verifyCoords = c;
@@ -673,32 +684,136 @@ function detectLocation() {
   }, () => alert('Could not detect location. Tap the map to place the pin instead.'), { timeout: 10000 });
 }
 
+/* ===== STRICT FACE + ID CHECKS (face-api.js, runs in the browser) ===== */
+const FACE_URL = 'https://cdn.jsdelivr.net/npm/@vladmandic/face-api@1.7.12/model/';
+const MATCH_MAX = 0.55;
+let faceReady = null, selfieDesc = null, verifyChecks = {};
+function loadFace() {
+  if (!window.faceapi) return Promise.reject(new Error('The face-check library could not load. Check your internet connection and refresh.'));
+  if (!faceReady) {
+    faceReady = Promise.all([faceapi.nets.tinyFaceDetector.loadFromUri(FACE_URL), faceapi.nets.faceLandmark68Net.loadFromUri(FACE_URL), faceapi.nets.faceRecognitionNet.loadFromUri(FACE_URL)]);
+    faceReady.catch(() => { faceReady = null; });
+  }
+  return faceReady;
+}
+function sharpness(src) {
+  const w = 320, h = Math.round(src.height * w / src.width), c = document.createElement('canvas'); c.width = w; c.height = h;
+  const x = c.getContext('2d'); x.drawImage(src, 0, 0, w, h);
+  const d = x.getImageData(0, 0, w, h).data, g = new Float32Array(w * h);
+  for (let i = 0; i < w * h; i++) g[i] = .299 * d[i * 4] + .587 * d[i * 4 + 1] + .114 * d[i * 4 + 2];
+  let s = 0, s2 = 0, n = 0;
+  for (let y = 1; y < h - 1; y++) for (let k = 1; k < w - 1; k++) { const i = y * w + k, l = g[i - 1] + g[i + 1] + g[i - w] + g[i + w] - 4 * g[i]; s += l; s2 += l * l; n++; }
+  const m = s / n; return s2 / n - m * m;
+}
+const msgCam = t => { const el = $('camMsg'); if (el) el.textContent = t; };
+const shot = v => { const c = document.createElement('canvas'); c.width = v.videoWidth; c.height = v.videoHeight; c.getContext('2d').drawImage(v, 0, 0); return c; };
+const blobOf = c => new Promise(r => c.toBlob(r, 'image/jpeg', .92));
+
 function stopCam() { if (camStream) { camStream.getTracks().forEach(t => t.stop()); camStream = null; } }
 async function openCamera(kind) {
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return alert('Camera is not available. Open the site over HTTPS in a browser that supports the camera.');
+  if (kind === 'id' && !selfieDesc) return alert('Please complete the selfie face check first, so your ID can be matched to your face.');
+  $('modalContent').innerHTML = '<div class="empty">Loading face check…</div>';
+  $('modal').classList.remove('hidden');
+  try { await loadFace(); } catch (err) { closeModal(); return alert(err.message); }
   try {
     camStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: kind === 'selfie' ? 'user' : 'environment', width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });
-  } catch (_) { return alert('Camera access was blocked. Allow the camera in your browser settings, then try again.'); }
+  } catch (_) { closeModal(); return alert('Camera access was blocked. Allow the camera in your browser settings, then try again.'); }
   const selfie = kind === 'selfie';
-  $('modalContent').innerHTML = `<h3 style="margin-bottom:6px">${selfie ? '🙂 Take a selfie' : '🪪 Scan your valid ID'}</h3>
-    <p class="small muted" style="margin-bottom:10px">${selfie ? 'Face the camera in good light. Photos from your gallery are not accepted.' : 'Hold your real, physical ID inside the frame. Uploaded photos or screenshots are not accepted.'}</p>
+  $('modalContent').innerHTML = `<h3 style="margin-bottom:6px">${selfie ? '🙂 Live face check' : '🪪 Scan your valid ID'}</h3>
+    <p id="camMsg" class="small" style="margin-bottom:10px;font-weight:700">${selfie ? 'Center your face in the oval…' : 'Hold your real, physical ID flat inside the frame. Uploaded photos or screenshots are not accepted.'}</p>
     <div class="cam"><video id="camVideo" autoplay playsinline muted class="${selfie ? 'mirror' : ''}"></video><div class="cam-guide ${selfie ? 'oval' : 'card-frame'}"></div></div>
-    <div class="actions" style="margin-top:12px;justify-content:center"><button class="primary" onclick="snap('${kind}')">📷 Capture</button><button class="secondary" onclick="closeModal()">Cancel</button></div>`;
-  $('modal').classList.remove('hidden');
-  $('camVideo').srcObject = camStream;
+    <div class="actions" style="margin-top:12px;justify-content:center">${selfie ? '' : `<button id="snapBtn" class="primary" onclick="snapId()">📷 Capture ID</button>`}<button class="secondary" onclick="closeModal()">Cancel</button></div>`;
+  const v = $('camVideo'); v.srcObject = camStream;
+  if (selfie) { await v.play().catch(() => {}); runLiveness(v); }
 }
-function snap(kind) {
+
+async function runLiveness(v) {
+  const opts = new faceapi.TinyFaceDetectorOptions({ inputSize: 320, scoreThreshold: .5 });
+  const turn = Math.random() < .5 ? 'left' : 'right';
+  const steps = [['blink', '👁 Blink your eyes'], ['turn', `↩ Slowly turn your head to your ${turn.toUpperCase()}`], ['center', '🙂 Now look straight at the camera']];
+  const d = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+  let i = 0, closed = false, t0 = Date.now();
+  msgCam(steps[0][1]);
+  while (camStream && $('camVideo') === v) {
+    await new Promise(r => setTimeout(r, 140));
+    let det = null;
+    try { det = await faceapi.detectSingleFace(v, opts).withFaceLandmarks(); } catch (_) {}
+    if (!camStream || $('camVideo') !== v) return;
+    if (Date.now() - t0 > 30000) { closeModal(); return alert('The face check timed out. Please try again in good light.'); }
+    if (!det) { msgCam('No face found. Center your face in the oval.'); continue; }
+    const p = det.landmarks.positions;
+    const ear = ((d(p[37], p[41]) + d(p[38], p[40])) / (2 * d(p[36], p[39])) + (d(p[43], p[47]) + d(p[44], p[46])) / (2 * d(p[42], p[45]))) / 2;
+    const yaw = (p[30].x - p[0].x) / (p[16].x - p[0].x);
+    const k = steps[i][0];
+    let ok = false;
+    if (k === 'blink') { if (ear < .21) closed = true; else if (closed && ear > .25) ok = true; }
+    else if (k === 'turn') ok = turn === 'left' ? yaw > .64 : yaw < .36;
+    else ok = yaw > .45 && yaw < .55 && ear > .25;
+    if (!ok) { msgCam(steps[i][1]); continue; }
+    i++; t0 = Date.now();
+    if (i < steps.length) { msgCam('✓ Good. ' + steps[i][1]); continue; }
+    const c = shot(v);
+    let full = null;
+    try { full = await faceapi.detectSingleFace(c, new faceapi.TinyFaceDetectorOptions({ inputSize: 416, scoreThreshold: .5 })).withFaceLandmarks().withFaceDescriptor(); } catch (_) {}
+    if (!full) { i = steps.length - 1; msgCam('Hold still and look straight at the camera.'); continue; }
+    selfieDesc = full.descriptor;
+    files.selfie = new File([await blobOf(c)], 'selfie.jpg', { type: 'image/jpeg' });
+    verifyChecks.liveness = { passed: true, challenges: ['blink', 'turn_' + turn], at: new Date().toISOString() };
+    files.validId = null; delete verifyChecks.face_match;
+    $('selfiePrev').src = URL.createObjectURL(files.selfie);
+    $('selfieResult').textContent = '✓ Live person check passed.';
+    $('selfieBtn').textContent = '📷 Retake';
+    $('idPrev').removeAttribute('src'); $('idResult').textContent = 'Now scan your ID. Your face must match.';
+    closeModal(); return;
+  }
+}
+
+async function snapId() {
   const v = $('camVideo');
   if (!v || !v.videoWidth) return alert('The camera is still starting. Try again in a second.');
-  const c = document.createElement('canvas'); c.width = v.videoWidth; c.height = v.videoHeight;
-  c.getContext('2d').drawImage(v, 0, 0);
-  c.toBlob(b => {
-    const key = kind === 'selfie' ? 'selfie' : 'validId';
-    files[key] = new File([b], `${kind}.jpg`, { type: 'image/jpeg' });
-    $(kind === 'selfie' ? 'selfiePrev' : 'idPrev').src = URL.createObjectURL(b);
-    $(kind === 'selfie' ? 'selfieBtn' : 'idBtn').textContent = '📷 Retake';
-    closeModal();
-  }, 'image/jpeg', .9);
+  const btn = $('snapBtn'); btn.disabled = true; btn.textContent = 'Checking…';
+  const c = shot(v);
+  const fail = t => { btn.disabled = false; btn.textContent = '📷 Capture ID'; msgCam('❌ ' + t); };
+  if (sharpness(c) < 20) return fail('The image is too blurry or dark. Hold the ID steady in good light.');
+  let det = null;
+  try { det = await faceapi.detectSingleFace(c, new faceapi.TinyFaceDetectorOptions({ inputSize: 608, scoreThreshold: .3 })).withFaceLandmarks().withFaceDescriptor(); } catch (_) {}
+  if (!det) return fail('No face photo was found on the ID. Hold it flat, closer, with no glare.');
+  const dist = faceapi.euclideanDistance(selfieDesc, det.descriptor);
+  if (dist > MATCH_MAX) return fail(`The face on the ID does not match your selfie (score ${dist.toFixed(2)}). Use your own ID.`);
+  files.validId = new File([await blobOf(c)], 'id.jpg', { type: 'image/jpeg' });
+  verifyChecks.face_match = { passed: true, distance: Number(dist.toFixed(3)), at: new Date().toISOString() };
+  $('idPrev').src = URL.createObjectURL(files.validId);
+  $('idResult').textContent = `✓ Face on the ID matches your selfie (score ${dist.toFixed(2)}).`;
+  $('idBtn').textContent = '📷 Retake';
+  closeModal();
+}
+
+/* ===== ADMIN: review verifications ===== */
+async function verifyAdminPage() {
+  if (!isAdmin()) return openApp('dashboard');
+  $('main').innerHTML = header('Verifications', 'Review selfies and IDs submitted by users.') + '<div class="card empty">Loading…</div>';
+  const { data, error } = await supabaseClient.from('profiles').select('id,full_name,verification').eq('verification->>status', 'pending');
+  if (error) { $('main').innerHTML = header('Verifications', 'Review selfies and IDs submitted by users.') + card('Could not load', e(error.message)); return; }
+  const url = async p => p ? ((await supabaseClient.storage.from('verification-files').createSignedUrl(p, 900)).data || {}).signedUrl || '' : '';
+  const cards = [];
+  for (const u of data) {
+    const v = u.verification || {};
+    const [a, b] = await Promise.all([url(v.selfie), url(v.validId)]);
+    const ch = v.checks || {};
+    cards.push(card(`${e(u.full_name || 'User')} <span class="pill amber">Pending</span>`, `
+      <div class="grid two"><a href="${e(a)}" target="_blank"><img class="vimg" src="${e(a)}" alt="Selfie"></a><a href="${e(b)}" target="_blank"><img class="vimg" src="${e(b)}" alt="ID"></a></div>
+      <p class="small muted" style="margin-top:10px">📍 ${e(v.location || 'No location')}<br>Live check: ${ch.liveness && ch.liveness.passed ? '✓ passed' : '✗ none'} · Face match score: ${ch.face_match ? e(ch.face_match.distance) + ' (lower is closer)' : 'n/a'}<br>Submitted: ${v.submitted_at ? new Date(v.submitted_at).toLocaleString() : '—'}</p>
+      <div class="actions" style="margin-top:12px"><button class="primary" onclick="reviewVerification('${u.id}',true)">✓ Approve</button><button class="secondary" onclick="reviewVerification('${u.id}',false)">✗ Reject</button></div>`));
+  }
+  $('main').innerHTML = header('Verifications', 'Review selfies and IDs submitted by users.') + (cards.length ? `<div class="grid two">${cards.join('')}</div>` : '<div class="card empty">No pending verifications.</div>');
+}
+async function reviewVerification(id, ok) {
+  let note = '';
+  if (!ok) { note = prompt('Reason for rejection (shown to the user):', 'Photo unclear or the face does not match.'); if (note === null) return; }
+  const { error } = await supabaseClient.rpc('review_verification', { target: id, approve: ok, note });
+  if (error) return alert(error.message);
+  verifyAdminPage();
 }
 
 function bootSupabase() {
