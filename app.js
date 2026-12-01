@@ -199,7 +199,7 @@ function adminDashboard() {
       ${card('Barangay Status', `<div class="table-wrap"><table style="min-width:0"><thead><tr><th>Barangay</th><th>Water Status</th><th>Electricity Status</th></tr></thead><tbody>
         ${barangays.map(b => `<tr><td>${e(b)}</td>${['Water', 'Electricity'].map(c => { const p = pctB(c, b); return `<td><span class="pill ${lvl(p)}">${p}%</span></td>`; }).join('')}</tr>`).join('')}
         </tbody></table></div>`)}
-      ${card('Live Map', `<div id="liveMap" class="mapbox big" style="height:330px"></div><p class="footer-note">Dots show active reports (blue = water, amber = electricity, red = fire). Click a dot for details.</p>`)}
+      ${card('Live Map', `<div id="liveMap" class="mapbox big" style="height:330px"></div><p class="footer-note">Dots show active reports (blue = water, amber = electricity, red = SOS). Click a dot for details.</p>`)}
     </div>`;
   drawLiveMap();
 }
@@ -238,7 +238,7 @@ function landmarkChange(v) { $('reportLandmarkOther').classList.toggle('hidden',
 function filePage() {
   $('main').innerHTML = current.verified ? `<div class="card fr-card">
       <div class="fr-head"><div class="fr-icon">📄</div><div><h1>File a Report</h1><p class="muted small">Report a utility interruption in your area.</p></div></div>
-      <div class="choice-row">${[['Water', '💧', 'Water Outage'], ['Electricity', '⚡', 'Electricity Outage'], ['Fire', '🔥', 'Fire']]
+      <div class="choice-row">${[['Water', '💧', 'Water Outage'], ['Electricity', '⚡', 'Electricity Outage']]
         .map(([c, ic, l]) => `<button type="button" class="choice ${selectedCategory === c ? 'selected' : ''}" onclick="selectedCategory='${c}';filePage()"><b>${ic}</b>${l}</button>`).join('')}</div>
       <div class="formrow">
         <div class="field"><label>📍 Location</label><select id="reportBarangay">${barangays.map(b => `<option>${e(b)}</option>`).join('')}</select></div>
@@ -474,9 +474,9 @@ function realtimePage() {
       ${metric('Elapsed Shift Steps', sim.steps, '')}${metric('Waiting in Repair Queue', waiting.length, '')}
       ${metric('Resolved Today', doneToday, '')}${metric('Crew Handovers', sim.handovers, '')}</div>
     <div class="story-grid mt">
-      ${card('File a Utility Complaint', `<p class="muted small" style="margin:-8px 0 12px">Log a Water, Electricity, or Fire issue for barangay handling</p>
+      ${card('File a Utility Complaint', `<p class="muted small" style="margin:-8px 0 12px">Log a Water or Electricity issue for barangay handling</p>
         <div class="formrow">
-          <div class="field"><label>Utility Category</label><select id="cCat"><option value="Water">💧 Water Interruption</option><option value="Electricity">⚡ Electricity Interruption</option><option value="Fire">🔥 Fire</option></select></div>
+          <div class="field"><label>Utility Category</label><select id="cCat"><option value="Water">💧 Water Interruption</option><option value="Electricity">⚡ Electricity Interruption</option></select></div>
           <div class="field"><label>Urgency (1 = Highest)</label><input id="cUrg" type="number" min="1" max="3" value="2"></div>
           <div class="field"><label>Estimated Work (Steps)</label><input id="cSteps" type="number" min="1" value="3"></div>
           <div class="field"><label>Area / Purok</label><input id="cArea" list="brgyList" placeholder="e.g., Salawag Purok 3"><datalist id="brgyList">${barangays.map(b => `<option value="${e(b)}">`).join('')}</datalist></div>
@@ -551,7 +551,7 @@ function analysisPage() {
     ${pts.map((p, i) => `<circle cx="${p[0]}" cy="${p[1]}" r="4" fill="#5b7bff"/><text x="${p[0]}" y="${H - 8}" fill="#9aa9d6" font-size="10" text-anchor="middle">${months[i].l}</text><text x="${p[0]}" y="${p[1] - 9}" fill="#e8eeff" font-size="10" text-anchor="middle">${months[i].n}</text>`).join('')}</svg>`;
   const byB = barangays.map(b => [b, reports.filter(r => r.barangay === b).length]).sort((a, b) => b[1] - a[1]);
   const total = reports.length, top = byB[0];
-  const cats = ['Water', 'Electricity', 'Fire', 'Emergency SOS'].map(c => [c, reports.filter(r => r.category === c).length]).sort((a, b) => b[1] - a[1]);
+  const cats = ['Water', 'Electricity', 'Emergency SOS'].map(c => [c, reports.filter(r => r.category === c).length]).sort((a, b) => b[1] - a[1]);
   const open = reports.filter(r => r.status !== 'Restored').length;
   $('main').innerHTML = header('View Analysis', 'Analyze data and get insights.') +
     `<div class="grid two">
