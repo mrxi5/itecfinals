@@ -325,8 +325,47 @@ grant execute on function public.submit_verification(jsonb) to authenticated;
 update public.profiles
 set verified = true
 where verified = false
-  and verification ->> 'submitted_at' is not null;
+  and verification ->> 'submitted_at' is not null
+  and verification ->> 'status' is null;
 
 -- Real map pins: exact coordinates for reports
 alter table public.reports add column if not exists lat double precision;
 alter table public.reports add column if not exists lng double precision;
+
+-- ===== STRICT VERIFICATION: users submit, an admin approves =====
+create or replace function public.submit_verification(v jsonb)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+    update public.profiles
+    set verification = v || jsonb_build_object('status', 'pending', 'submitted_at', now()),
+        verified = false
+    where id = (select auth.uid())
+      and verified = false;
+end;
+$$;
+grant execute on function public.submit_verification(jsonb) to authenticated;
+
+create or replace function public.review_verification(target uuid, approve boolean, note text default '')
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+    if not public.is_admin() then
+        raise exception 'Admins only';
+    end if;
+    update public.profiles
+    set verified = approve,
+        verification = verification || jsonb_build_object(
+            'status', case when approve then 'approved' else 'rejected' end,
+            'review_note', coalesce(note, ''),
+            'reviewed_at', now())
+    where id = target;
+end;
+$$;
+grant execute on function public.review_verification(uuid, boolean, text) to authenticated;
