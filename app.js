@@ -12,7 +12,7 @@ let selectedCategory = 'Water', selectedReportId = null, refreshTimer = null;
 let files = { selfie: null, validId: null };
 let opening = false;
 
-const barangays = ['Banay-Banay','Buhay na Tubig','Paliparan','Salawag','Salitran','Sampaloc','San Agustin','Zone I','Zone II','Zone III'];
+const barangays = ['Poblacion I','Poblacion I-A','Poblacion II','Poblacion III','Bucana','San Jose','San Juan I','San Juan II','Sapang I','Sapang II'];
 const e = (v = '') => String(v).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const isAdmin = () => current && current.role === 'admin';
 
