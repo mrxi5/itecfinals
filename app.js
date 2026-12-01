@@ -585,8 +585,9 @@ function killMap() { if (activeMap) { try { activeMap.remove(); } catch (_) {} a
 function mountMap(id, center = TERNATE, zoom = 14) {
   killMap();
   if (!window.L || !$(id)) return null;
-  const m = L.map(id).setView(center, zoom);
-  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '&copy; OpenStreetMap contributors' }).addTo(m);
+  const m = L.map(id, { attributionControl: false }).setView(center, zoom);
+  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '&copy; OpenStreetMap' }).addTo(m);
+  L.control.attribution({ prefix: false, position: 'bottomright' }).addTo(m);
   activeMap = m;
   setTimeout(() => m.invalidateSize(), 200);
   return m;
