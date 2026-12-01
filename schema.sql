@@ -285,3 +285,48 @@ grant execute on function public.submit_verification(jsonb) to authenticated;
 -- Manage Reports detail page: admin notes + report history
 alter table public.reports add column if not exists admin_notes text not null default '';
 alter table public.reports add column if not exists history jsonb not null default '[]'::jsonb;
+
+-- ===== FIX: verified status was being reset, so users had to verify again =====
+create or replace function public.protect_profile_fields()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+    if (select auth.uid()) is not null
+       and not public.is_admin() then
+        new.role := old.role;
+        -- only the submit_verification() function may set verified
+        if coalesce(current_setting('wattch.verifying', true), '') <> 'on' then
+            new.verified := old.verified;
+        end if;
+    end if;
+    return new;
+end;
+$$;
+
+create or replace function public.submit_verification(v jsonb)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+    perform pg_catalog.set_config('wattch.verifying', 'on', true);
+    update public.profiles
+    set verification = v, verified = true
+    where id = (select auth.uid());
+end;
+$$;
+grant execute on function public.submit_verification(jsonb) to authenticated;
+
+-- Mark everyone who already submitted verification as verified
+update public.profiles
+set verified = true
+where verified = false
+  and verification ->> 'submitted_at' is not null;
+
+-- Real map pins: exact coordinates for reports
+alter table public.reports add column if not exists lat double precision;
+alter table public.reports add column if not exists lng double precision;
