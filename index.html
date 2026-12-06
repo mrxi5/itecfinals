@@ -3,65 +3,143 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta name="theme-color" content="#0a1a4a">
+  <meta name="theme-color" content="#2421A3">
+  <link rel="icon" type="image/png" href="logo.png">
   <title>WATT-CH | Utility Interruption and Restoration System</title>
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
   <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
-  <link rel="stylesheet" href="styles.css?v=8">
+  <link rel="stylesheet" href="styles.css?v=16">
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="https://cdn.jsdelivr.net/npm/@vladmandic/face-api@1.7.12/dist/face-api.js"></script>
-  <script src="config.js?v=8"></script>
-  <script src="app.js?v=8" defer></script>
+  <script src="config.js?v=16"></script>
+  <script src="app.js?v=16" defer></script>
 </head>
 <body>
 
+<!-- SVG icon sprite (used by the sign-in screen) -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+  <defs>
+    <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="7.5" r="4.2" fill="currentColor"/><path d="M3.5 21v-1.2a6.3 6.3 0 0 1 6.3-6.3h4.4a6.3 6.3 0 0 1 6.3 6.3V21z" fill="currentColor"/></symbol>
+    <symbol id="i-user-plus" viewBox="0 0 26 24"><circle cx="9.5" cy="8" r="4.2" fill="currentColor"/><path d="M1.5 21.5v-1.2a6.3 6.3 0 0 1 6.3-6.3h3.4a6.3 6.3 0 0 1 6.3 6.3v1.2z" fill="currentColor"/><path d="M20 3v7M16.5 6.5h7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+    <symbol id="i-mail" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="2.8" y="4.8" width="18.4" height="14.4" rx="2.4"/><path d="m3.4 7.2 8.6 6.2 8.6-6.2"/></g></symbol>
+    <symbol id="i-lock" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="4.8" y="10.8" width="14.4" height="10" rx="2.4"/><path d="M8 10.8V8a4 4 0 0 1 8 0v2.8"/></g><circle cx="12" cy="15.8" r="1.3" fill="currentColor"/></symbol>
+    <symbol id="i-eye" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M1.8 12S5.6 5 12 5s10.2 7 10.2 7-3.8 7-10.2 7S1.8 12 1.8 12z"/><circle cx="12" cy="12" r="3"/></g></symbol>
+    <symbol id="i-eye-off" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12.2S5.6 6 12 6c1.9 0 3.6.5 5 1.3M22 12.2S18.4 18.4 12 18.4c-1.9 0-3.6-.5-5-1.3"/><circle cx="12" cy="12.2" r="3"/><path d="M3.5 3.5l17 17"/></g></symbol>
+    <symbol id="i-signin" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h11M10 7.5l4.5 4.5-4.5 4.5"/><path d="M14.5 4H17a3 3 0 0 1 3 3v10a3 3 0 0 1-3 3h-2.5"/></g></symbol>
+    <symbol id="i-google" viewBox="0 0 24 24"><path fill="#4285F4" d="M23.5 12.27c0-.85-.08-1.67-.22-2.45H12v4.64h6.45a5.5 5.5 0 0 1-2.39 3.62v3h3.87c2.27-2.09 3.57-5.17 3.57-8.81z"/><path fill="#34A853" d="M12 24c3.24 0 5.96-1.07 7.94-2.91l-3.87-3c-1.07.72-2.45 1.15-4.07 1.15-3.13 0-5.78-2.11-6.73-4.96H1.27v3.1A12 12 0 0 0 12 24z"/><path fill="#FBBC05" d="M5.27 14.28A7.2 7.2 0 0 1 4.9 12c0-.79.14-1.56.37-2.28v-3.1H1.27A12 12 0 0 0 0 12c0 1.94.46 3.77 1.27 5.38l4-3.1z"/><path fill="#EA4335" d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.43-3.43C17.95 1.19 15.24 0 12 0A12 12 0 0 0 1.27 6.62l4 3.1C6.22 6.86 8.87 4.75 12 4.75z"/></symbol>
+  </defs>
+</svg>
+
 <section id="auth" class="auth-page">
-  <div class="auth-container">
+  <div class="auth-shell">
+
+    <!-- LEFT: brand panel -->
     <div class="auth-brand">
-      <div class="drop">💧</div>
-      <h1>WATT-<span>CH</span></h1>
-      <p>UTILITY INTERRUPTION AND RESTORATION SYSTEM</p>
-      <small>Monitor water and electricity interruptions, submit reports, and stay updated on restoration progress in your community.</small>
+      <div class="auth-brand-inner">
+        <div class="brand-lockup">
+          <div class="drop"><img src="logo.png" alt="WATT-CH logo"></div>
+          <div class="brand-words">
+            <h1>WATT-CH</h1>
+            <p>UTILITY INTERRUPTION AND RESTORATION SYSTEM</p>
+          </div>
+        </div>
+        <hr class="brand-rule">
+        <small>Monitor water and electricity interruptions, submit reports, and stay updated on restoration progress in your community.</small>
+      </div>
     </div>
 
-    <div class="auth-card">
-      <div class="auth-heading">
-        <h2 id="authTitle">Create Account</h2>
-        <p id="authSub">Create an account to access WATT-CH.</p>
-      </div>
+    <!-- RIGHT: form panel -->
+    <div class="auth-panel">
+      <div class="auth-card">
 
-      <div class="auth-tabs">
-        <button type="button" id="tabLogin" onclick="showAuth('login')">Sign in</button>
-        <button type="button" id="tabCreate" class="active" onclick="showAuth('create')">Create Account</button>
-      </div>
-
-      <div id="authMessage"></div>
-
-      <form id="createForm">
-        <div class="field"><label for="regName">Full Name</label>
-          <input type="text" id="regName" placeholder="Full Name" autocomplete="name" required></div>
-        <div class="field"><label for="regEmail">Email Address</label>
-          <input type="email" id="regEmail" placeholder="Email Address" autocomplete="email" required></div>
-        <div class="field"><label for="regPass">Password</label>
-          <div class="pw"><input type="password" id="regPass" placeholder="Password (min. 6 characters)" autocomplete="new-password" minlength="6" required>
-          <button type="button" class="eye" onclick="togglePw('regPass')">👁</button></div></div>
-        <button type="submit" class="primary auth-submit">Create Account</button>
-        <p class="auth-switch">Already have an account? <button type="button" onclick="showAuth('login')">Sign in</button></p>
-      </form>
-
-      <form id="loginForm" class="hidden">
-        <div class="field"><label for="loginEmail">Email Address</label>
-          <input type="email" id="loginEmail" placeholder="Email Address" autocomplete="email" required></div>
-        <div class="field"><label for="loginPass">Password</label>
-          <div class="pw"><input type="password" id="loginPass" placeholder="Password" autocomplete="current-password" required>
-          <button type="button" class="eye" onclick="togglePw('loginPass')">👁</button></div></div>
-        <div class="remember-row">
-          <label><input type="checkbox" id="rememberMe" checked> Remember me</label>
-          <button type="button" class="text-button" onclick="forgotPassword()">Forgot password?</button>
+        <div class="auth-tabs">
+          <button type="button" id="tabLogin" class="active" onclick="showAuth('login')">
+            <svg class="ico" aria-hidden="true"><use href="#i-user"/></svg><span>Sign In</span>
+          </button>
+          <button type="button" id="tabCreate" onclick="showAuth('create')">
+            <svg class="ico" aria-hidden="true"><use href="#i-user-plus"/></svg><span>Create Account</span>
+          </button>
         </div>
-        <button type="submit" class="primary auth-submit">Sign in</button>
-        <p class="auth-switch">Don't have an account? <button type="button" onclick="showAuth('create')">Create account</button></p>
-      </form>
+
+        <div class="auth-heading">
+          <h2 id="authTitle">Welcome Back!</h2>
+          <p id="authSub">Sign in to your WATT-CH account</p>
+        </div>
+
+        <div id="authMessage"></div>
+
+        <!-- CREATE ACCOUNT -->
+        <form id="createForm" class="hidden">
+          <div class="field">
+            <label class="sr-only" for="regName">Full Name</label>
+            <div class="input-wrap">
+              <svg class="ico" aria-hidden="true"><use href="#i-user"/></svg>
+              <input type="text" id="regName" placeholder="Full Name" autocomplete="name" required>
+            </div>
+          </div>
+          <div class="field">
+            <label class="sr-only" for="regEmail">Email Address</label>
+            <div class="input-wrap">
+              <svg class="ico" aria-hidden="true"><use href="#i-mail"/></svg>
+              <input type="email" id="regEmail" placeholder="Email Address" autocomplete="email" required>
+            </div>
+          </div>
+          <div class="field">
+            <label class="sr-only" for="regPass">Password</label>
+            <div class="input-wrap pw">
+              <svg class="ico" aria-hidden="true"><use href="#i-lock"/></svg>
+              <input type="password" id="regPass" placeholder="Password (min. 6 characters)" autocomplete="new-password" minlength="6" required>
+              <button type="button" class="eye" aria-label="Show or hide password" onclick="togglePw('regPass');this.classList.toggle('on')">
+                <svg class="eye-off" aria-hidden="true"><use href="#i-eye-off"/></svg>
+                <svg class="eye-on" aria-hidden="true"><use href="#i-eye"/></svg>
+              </button>
+            </div>
+          </div>
+          <button type="submit" class="primary auth-submit">
+            <svg class="ico" aria-hidden="true"><use href="#i-user-plus"/></svg><span>Create Account</span>
+          </button>
+          <div class="or-divider"><span>or</span></div>
+          <button type="button" class="google-btn" onclick="googleSignIn()">
+            <svg class="ico" aria-hidden="true"><use href="#i-google"/></svg><span>Continue with Google</span>
+          </button>
+          <p class="auth-switch">Already have an account? <button type="button" onclick="showAuth('login')">Sign In</button></p>
+        </form>
+
+        <!-- SIGN IN -->
+        <form id="loginForm">
+          <div class="field">
+            <label class="sr-only" for="loginEmail">Email Address</label>
+            <div class="input-wrap">
+              <svg class="ico" aria-hidden="true"><use href="#i-mail"/></svg>
+              <input type="email" id="loginEmail" placeholder="Email Address" autocomplete="email" required>
+            </div>
+          </div>
+          <div class="field">
+            <label class="sr-only" for="loginPass">Password</label>
+            <div class="input-wrap pw">
+              <svg class="ico" aria-hidden="true"><use href="#i-lock"/></svg>
+              <input type="password" id="loginPass" placeholder="Password" autocomplete="current-password" required>
+              <button type="button" class="eye" aria-label="Show or hide password" onclick="togglePw('loginPass');this.classList.toggle('on')">
+                <svg class="eye-off" aria-hidden="true"><use href="#i-eye-off"/></svg>
+                <svg class="eye-on" aria-hidden="true"><use href="#i-eye"/></svg>
+              </button>
+            </div>
+          </div>
+          <div class="remember-row">
+            <label class="check"><input type="checkbox" id="rememberMe"><span class="box"></span> Remember Me</label>
+            <button type="button" class="text-button" onclick="forgotPassword()">Forgot Password?</button>
+          </div>
+          <button type="submit" class="primary auth-submit">
+            <svg class="ico" aria-hidden="true"><use href="#i-signin"/></svg><span>Sign In</span>
+          </button>
+          <div class="or-divider"><span>or</span></div>
+          <button type="button" class="google-btn" onclick="googleSignIn()">
+            <svg class="ico" aria-hidden="true"><use href="#i-google"/></svg><span>Continue with Google</span>
+          </button>
+          <p class="auth-switch">Don't have an account? <button type="button" onclick="showAuth('create')">Create Account</button></p>
+        </form>
+
+      </div>
     </div>
   </div>
 </section>
@@ -70,11 +148,14 @@
   <aside id="sidebar" class="sidebar"></aside>
   <div class="app-content">
     <header class="topbar">
+      <button type="button" class="menu-btn" aria-label="Show or hide menu" onclick="toggleSide()"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M3 12h18M3 18h18" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/></svg></button>
       <div><span class="topbar-label">UTILITY INTERRUPTION AND RESTORATION SYSTEM</span></div>
       <div class="topbar-actions">
-        <button type="button" class="bell" onclick="showBell()">🔔<i id="bellDot" class="hidden">0</i></button>
-        <button type="button" id="sosBtn" class="sos-button" onclick="sendSOS()">⚠ SOS Emergency</button>
-        <div class="user-chip"><span id="avatar">U</span><p id="who">Hello</p></div>
+        <div class="bell-wrap" id="bellWrap">
+          <button type="button" id="bellBtn" class="bell" aria-label="Notifications" aria-expanded="false" onclick="showBell()"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 2a1.6 1.6 0 0 0-1.6 1.6v.6A6.5 6.5 0 0 0 5.5 10.5V15l-1.8 2.4a.9.9 0 0 0 .7 1.5h15.2a.9.9 0 0 0 .7-1.5L18.500 15v-4.500a6.500 6.500 0 0 0-4.900-6.300v-.6A1.6 1.6 0 0 0 12 2zM9.600 20a2.5 2.5 0 0 0 4.8 0z"/></svg><i id="bellDot" class="hidden">0</i></button>
+          <div id="notifPanel" class="notif-panel hidden"></div>
+        </div>
+        <div class="user-chip" id="userChip"><span id="avatar">U</span><p id="who">Hello</p></div>
       </div>
     </header>
     <main id="main" class="main-content"></main>
