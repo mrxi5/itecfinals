@@ -29,7 +29,7 @@ function showAuth(which = 'create') {
   $('tabCreate').classList.toggle('active', which === 'create');
   $('tabLogin').classList.toggle('active', which === 'login');
   $('authTitle').textContent = which === 'create' ? 'Create Account' : 'Welcome Back!';
-  $('authSub').textContent = which === 'create' ? 'Create an account to access WATT-CH.' : 'Sign in to your WATT-CH account.';
+  $('authSub').textContent = which === 'create' ? 'Create an account to access WATT-CH.' : 'Sign in to your WATT-CH account';
   msg('');
 }
 
@@ -95,9 +95,20 @@ async function forgotPassword() {
   error ? msg(error.message) : msg('If that email is registered, reset instructions were sent.', 'ok');
 }
 
+async function googleSignIn() {
+  // Turn on after enabling Google in Supabase: Authentication > Providers > Google,
+  // then add  window.WATTCH_GOOGLE_ENABLED = true;  to config.js
+  if (!window.WATTCH_GOOGLE_ENABLED) return msg('Google sign-in is not set up yet. Use your email and password for now.', 'info');
+  const { error } = await supabaseClient.auth.signInWithOAuth({
+    provider: 'google', options: { redirectTo: location.href.split('#')[0] }
+  });
+  if (error) msg(error.message);
+}
+
 async function logout() {
   await supabaseClient.auth.signOut();
   clearInterval(refreshTimer);
+  stopNotifs();
   current = null; reports = [];
   showAuth('login');
 }
@@ -118,10 +129,13 @@ async function loadUserAndOpen(user) {
     $('auth').classList.add('hidden');
     $('app').classList.remove('hidden');
     $('app').classList.toggle('user', current.role !== 'admin');
+    $('app').classList.toggle('admin', current.role === 'admin');
     const name = current.full_name || user.email;
     $('who').textContent = isAdmin() ? 'Admin' : `Hello, ${name.split(' ')[0]}`;
     $('avatar').textContent = name[0].toUpperCase();
-    $('sosBtn').classList.toggle('hidden', isAdmin());
+    $('app').classList.remove('collapsed');
+    $('userChip').classList.toggle('hidden', !isAdmin());
+    startNotifs();
     await loadReports();
     openApp(isAdmin() ? 'dashboard' : (current.verified ? 'dashboard' : 'verification'));
   } finally { opening = false; }
@@ -137,7 +151,7 @@ function openApp(next) {
   page = next;
   if (next === 'manage') manageView = 'list';
   clearInterval(refreshTimer);
-  if (isAdmin() && next === 'realtime') refreshTimer = setInterval(async () => { await loadReports(); if (page === 'realtime') render(); }, 20000);
+  if (isAdmin() && next === 'realtime') refreshTimer = setInterval(() => refreshNow().catch(console.error), 20000);
   render();
 }
 
@@ -145,15 +159,24 @@ function render() {
   if (!current) return;
   updateBell();
   killMap();
+  $('app').dataset.page = page;
+  const ico = n => `<img class="navico" src="${n}.png" alt="">`;
+  const shield = '<svg class="navico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l7 3v5c0 4.5-3 8-7 10-4-2-7-5.500-7-10V6z"/><path d="m9 12 2 2 4-4"/></svg>';
+  const logoutIco = '<svg class="navico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h4"/><path d="M10 12h10M16 8l4 4-4 4"/></svg>';
   const nav = isAdmin()
-    ? [['dashboard','🏠','Dashboard'],['active','⚙️','View Active Activity'],['manage','📋','Manage Reports'],['verify','🛡','Verifications'],['realtime','🖥','View Realtime Status'],['analysis','📊','View Analysis']]
-    : [['dashboard','🏠','Dashboard'],['report','📄','File a Report'],['status','📊','Report Status']];
-  if (!isAdmin() && !current.verified) nav.splice(1, 0, ['verification','✅','Verification']);
+    ? [...ADMIN_NAV]
+    : [['dashboard',ico('home'),'Dashboard'],['report',ico('file'),'File a Report'],['status',ico('status'),'Report Status']];
+  if (!isAdmin() && !current.verified) nav.splice(1, 0, ['verification', shield, 'Verification']);
 
-  $('sidebar').innerHTML =
-    `<div class="brand"><div class="drop">💧</div><div><b>WATT-<span>CH</span></b><small>${isAdmin() ? 'Admin Panel' : 'UTILITY INTERRUPTION AND RESTORATION SYSTEM'}</small></div></div>` +
+  const brand = isAdmin()
+    ? `<div class="brand brand-admin"><div class="drop"><img src="logo.png" alt="WATT-CH logo"></div><b>WATT-CH</b><small>Admin Panel</small></div>`
+    : `<div class="brand brand-user"><div class="drop"><img src="logo.png" alt="WATT-CH logo"></div><b>WATT-CH</b><small>Utility Interruption<br>and Restoration System</small></div>`;
+  const logoutBtn = isAdmin()
+    ? `<hr class="side-rule"><button class="navbtn out" onclick="logout()"><span>${AI.logout}</span>Logout</button>`
+    : `<hr class="side-rule"><button class="navbtn out" onclick="logout()"><span>${logoutIco}</span>Logout</button>`;
+  $('sidebar').innerHTML = brand +
     nav.map(([id, ic, label]) => `<button class="navbtn ${page === id ? 'active' : ''}" onclick="openApp('${id}')"><span>${ic}</span>${label}</button>`).join('') +
-    `<button class="navbtn out" onclick="logout()"><span>🚪</span>Logout</button>`;
+    logoutBtn;
 
   const views = { dashboard: isAdmin() ? adminDashboard : userDashboard, verification: verificationPage, report: filePage,
     status: statusPage, active: activePage, verify: verifyAdminPage, manage: managePage, realtime: realtimePage, analysis: analysisPage };
@@ -164,6 +187,19 @@ const header = (t, s, a = '') => `<div class="pagehead"><div><h1>${t}</h1><p>${s
 const card = (t, b) => `<section class="card"><h3>${t}</h3>${b}</section>`;
 const metric = (l, v, n, cls = '') => `<div class="card"><div class="metric-label">${l}</div><div class="metric ${cls}">${e(v)}</div><div class="kpi-note">${n}</div></div>`;
 const mine = () => reports.filter(r => r.user_id === current.id);
+
+const VI = {
+  shield: '<svg viewBox="0 0 64 72" aria-hidden="true"><defs><linearGradient id="sg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#7fc6d2"/><stop offset="1" stop-color="#3d93a8"/></linearGradient></defs><path d="M32 3 8 12v22c0 17 10 29 24 35 14-6 24-18 24-35V12z" fill="url(#sg)"/><path d="m21 36 8 8 15-17" fill="none" stroke="#fff" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  pin: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2a7 7 0 0 0-7 7c0 5 7 13 7 13s7-8 7-13a7 7 0 0 0-7-7z" fill="#3a4fd6"/><circle cx="12" cy="9" r="2.7" fill="#fff"/></svg>',
+  cam: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6.5 9.4 4h5.2L16 6.5h3.5A2.5 2.5 0 0 1 22 9v9a2.5 2.5 0 0 1-2.5 2.5h-15A2.5 2.5 0 0 1 2 18V9a2.5 2.5 0 0 1 2.5-2.5z" fill="#3a4fd6"/><circle cx="12" cy="13.2" r="4" fill="#fff"/><circle cx="12" cy="13.2" r="2" fill="#3a4fd6"/></svg>',
+  id: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="4.5" width="20" height="15" rx="3" fill="#3a4fd6"/><circle cx="8.5" cy="10.5" r="2.2" fill="#fff"/><path d="M4.8 16.6c.4-2 1.9-3 3.7-3s3.300 1 3.700 3z" fill="#fff"/><path d="M14 9.500h5M14 12.500h5M14 15.500h3" stroke="#fff" stroke-width="1.500" stroke-linecap="round"/></svg>',
+  doc: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5.5 2.500h8.500L19 7.500v13a1.500 1.500 0 0 1-1.500 1.500h-12A1.500 1.500 0 0 1 4 20.500v-16A1.500 1.500 0 0 1 5.500 2.500z" fill="#3a4fd6"/><path d="M14 2.500v5h5" fill="#8a9cf5"/><path d="M7.500 12h9M7.500 15h9M7.500 18h6" stroke="#fff" stroke-width="1.500" stroke-linecap="round"/></svg>',
+  person: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4.500" fill="#b7c3f3"/><path d="M3.500 22v-1.500a7 7 0 0 1 7-7h3a7 7 0 0 1 7 7V22z" fill="#b7c3f3"/></svg>',
+  card: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="5" width="20" height="14" rx="3" fill="#b7c3f3"/><circle cx="8.500" cy="11" r="2.200" fill="#fff"/><path d="M14 10h5M14 13h5" stroke="#fff" stroke-width="1.500" stroke-linecap="round"/></svg>',
+  bolt: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13.500 2 4.500 13.500h6.500L10 22l9.500-12H13z" fill="#3a4fd6"/></svg>',
+  check: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" fill="#3a4fd6"/><path d="m7.500 12.500 3 3 6-7" fill="none" stroke="#fff" stroke-width="2.200" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  shieldSm: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.500 4.500 5.500v6c0 5 3.200 8.500 7.500 10 4.300-1.500 7.500-5 7.500-10v-6z" fill="#3a4fd6"/><path d="m8.500 12 2.500 2.500 4.500-5" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>'
+};
 
 function userDashboard() {
   const m = mine();
@@ -179,30 +215,11 @@ function userDashboard() {
         <button class="primary" onclick="openApp('report')">＋ File a Report</button>
         <button class="secondary" onclick="openApp('status')">Report Status</button>
         ${current.verified ? '' : `<button class="secondary" onclick="openApp('verification')">Verify account</button>`}</div>
-        <p class="footer-note">For immediate danger, use SOS Emergency.</p>`)}
+        <p class="footer-note">For immediate danger, call your local emergency hotline.</p>`)}
       ${card('Recent activity', m.length ? m.slice(0, 4).map(reportCard).join('') : '<div class="empty">You have not submitted a report yet.</div>')}
     </div>`;
 }
 
-function statusOf(cat, b) {
-  return reports.some(r => r.category === cat && r.barangay === b && r.status !== 'Restored');
-}
-function adminDashboard() {
-  const pctB = (c, b) => Math.max(0, 100 - reports.filter(r => r.category === c && r.barangay === b && r.status !== 'Restored').length * 25);
-  const avg = c => (barangays.reduce((t, b) => t + pctB(c, b), 0) / barangays.length).toFixed(1);
-  const lvl = p => p >= 90 ? 'green' : p >= 60 ? 'amber' : 'red';
-  const gauge = (l, c) => `<div class="card gauge"><div class="metric-label">${l}</div><div class="metric big">${avg(c)}%</div>
-    <div class="bar" style="margin-top:12px"><i style="width:${avg(c)}%"></i></div><span class="pill green" style="margin-top:12px">● Active</span></div>`;
-  $('main').innerHTML = header('View Active Water and Electricity Activity', 'Current utility status across barangays.') +
-    `<div class="grid two">${gauge('Water Supply Overall Status', 'Water')}${gauge('Electricity Supply Overall Status', 'Electricity')}</div>
-    <div class="grid two mt">
-      ${card('Barangay Status', `<div class="table-wrap"><table style="min-width:0"><thead><tr><th>Barangay</th><th>Water Status</th><th>Electricity Status</th></tr></thead><tbody>
-        ${barangays.map(b => `<tr><td>${e(b)}</td>${['Water', 'Electricity'].map(c => { const p = pctB(c, b); return `<td><span class="pill ${lvl(p)}">${p}%</span></td>`; }).join('')}</tr>`).join('')}
-        </tbody></table></div>`)}
-      ${card('Live Map', `<div id="liveMap" class="mapbox big" style="height:330px"></div><p class="footer-note">Dots show active reports (blue = water, amber = electricity, red = SOS). Click a dot for details.</p>`)}
-    </div>`;
-  drawLiveMap();
-}
 function viewTerms() {
   $('modalContent').innerHTML = `<h3 style="margin-bottom:12px">Terms &amp; Conditions</h3><p class="small muted">By submitting verification you confirm the information is accurate, that your selfie and ID belong to you, and that they will be stored in a private bucket and used only to verify your account. False reports may lead to account suspension.</p>`;
   $('modal').classList.remove('hidden');
@@ -235,36 +252,162 @@ async function submitVerification() {
 
 const LANDMARKS = ['Near the School', 'Near the Church', 'Near the Barangay Hall', 'Near the Market', 'Near the Plaza', 'Near the Hospital', 'Other (type below)'];
 function landmarkChange(v) { $('reportLandmarkOther').classList.toggle('hidden', !v.startsWith('Other')); }
+const FI = {
+  doc: VI.doc,
+  water: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.500c3.500 4.200 6 7.300 6 10.700a6 6 0 0 1-12 0c0-3.400 2.500-6.500 6-10.700z" fill="currentColor"/></svg>',
+  elec: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13.500 2 4.500 13.500h6.500L10 22l9.500-12H13z" fill="currentColor"/></svg>',
+  pin: VI.pin,
+  building: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 21V5a1 1 0 0 1 1-1h8a1 1 0 0 1 1 1v16zM14 21V10h5a1 1 0 0 1 1 1v10z" fill="#3a4fd6"/><path d="M7 8h4M7 11.500h4M7 15h4M16.500 13.500h1.500M16.500 17h1.500" stroke="#fff" stroke-width="1.500" stroke-linecap="round"/></svg>',
+  clock: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" fill="#3a4fd6"/><path d="M12 6.500V12l3.800 2.200" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  plane: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21.500 2.500 2.500 10l6.800 2.700L12 21.500z" fill="#fff"/><path d="m9.300 12.700 12.200-10.200" stroke="#27309e" stroke-width="1.200"/></svg>'
+};
+function selectCat(c, btn) {
+  selectedCategory = c;
+  document.querySelectorAll('.fr-card .choice').forEach(x => x.classList.toggle('selected', x === btn));
+}
 function filePage() {
+  const cats = [['Water', FI.water, 'Water Outage'], ['Electricity', FI.elec, 'Electricity Outage']];
   $('main').innerHTML = current.verified ? `<div class="card fr-card">
-      <div class="fr-head"><div class="fr-icon">📄</div><div><h1>File a Report</h1><p class="muted small">Report a utility interruption in your area.</p></div></div>
-      <div class="choice-row">${[['Water', '💧', 'Water Outage'], ['Electricity', '⚡', 'Electricity Outage']]
-        .map(([c, ic, l]) => `<button type="button" class="choice ${selectedCategory === c ? 'selected' : ''}" onclick="selectedCategory='${c}';filePage()"><b>${ic}</b>${l}</button>`).join('')}</div>
+      <div class="fr-head"><div class="fr-icon">${FI.doc}</div><div><h1>File a Report</h1><p class="muted small">Report a utility interruption in your area.</p></div></div>
+      <div class="choice-row">${cats.map(([c, ic, l]) => `<button type="button" class="choice ${selectedCategory === c ? 'selected' : ''}" onclick="selectCat('${c}',this)"><b>${ic}</b>${l}</button>`).join('')}</div>
       <div class="formrow">
-        <div class="field"><label>📍 Location</label><select id="reportBarangay">${barangays.map(b => `<option>${e(b)}</option>`).join('')}</select></div>
-        <div class="field"><label>🏢 Landmark</label><select id="reportLandmark" onchange="landmarkChange(this.value)">${LANDMARKS.map(l => `<option>${l}</option>`).join('')}</select>
+        <div class="field"><label><span class="lico">${FI.pin}</span> Location</label><select id="reportBarangay">${barangays.map(b => `<option>${e(b)}</option>`).join('')}</select></div>
+        <div class="field"><label><span class="lico">${FI.building}</span> Landmark</label><select id="reportLandmark" onchange="landmarkChange(this.value)">${LANDMARKS.map(l => `<option>${l}</option>`).join('')}</select>
           <input id="reportLandmarkOther" class="hidden" placeholder="Type the street, purok or landmark"></div></div>
-      <button type="button" id="pinBtn" class="secondary" style="margin-bottom:14px" onclick="pinMyLocation()">📍 Pin my exact location (optional)</button>
-      <div class="dur"><div class="clock">🕒</div><div><b>Current Outage Duration</b>
-        <div class="formrow" style="margin:10px 0 6px"><input id="reportDuration" type="number" min="0" step="0.5" value="2"><select id="reportUnit"><option>Hours</option><option>Days</option></select></div>
+      <button type="button" id="pinBtn" class="secondary pin-btn" onclick="pinMyLocation()">📍 Pin my exact location (optional)</button>
+      <div class="dur"><div class="clock">${FI.clock}</div><div class="dur-body"><b>Current Outage Duration</b>
+        <div class="formrow dur-inputs"><input id="reportDuration" type="number" min="0" step="0.5" value="2"><select id="reportUnit"><option>Hours</option><option>Days</option></select></div>
         <small class="muted">(e.g. 2 Hours, 1 Day, 3 Days)</small></div></div>
-      <div class="field" style="max-width:430px"><label>Details (optional)</label><textarea id="reportDetails" rows="2" placeholder="Describe the interruption"></textarea></div>
-      <div class="mega">📢</div>
-      <button class="pillbtn primary" onclick="submitReport()">✈ Submit Report</button></div>`
+      <div class="field details-field"><label>Details (optional)</label><textarea id="reportDetails" rows="2" placeholder="Describe the interruption"></textarea></div>
+      <button class="pillbtn primary submit-btn" onclick="submitReport()"><span class="plane">${FI.plane}</span> Submit Report</button></div>`
     : header('File a Report', 'Report a utility interruption in your area.') + `<div class="card"><h3>Verification required</h3><p class="muted small">Verify your account before filing a report.</p>
       <button class="primary" onclick="openApp('verification')">Verify my account</button></div>`;
 }
 
+/* ===== NOTIFICATIONS (bell) ===== */
+let notifs = [], notifError = '', notifAll = false, notifTimer = null, notifChannel = null;
+const NOTIF_PREVIEW = 4;
+const NI = {
+  bell: '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 2a1.6 1.6 0 0 0-1.6 1.6v.6A6.5 6.5 0 0 0 5.5 10.5V15l-1.8 2.4a.9.9 0 0 0 .7 1.5h15.2a.9.9 0 0 0 .7-1.5L18.5 15v-4.5a6.5 6.5 0 0 0-4.9-6.3v-.6A1.6 1.6 0 0 0 12 2zM9.6 20a2.5 2.5 0 0 0 4.8 0z"/></svg>',
+  warn: '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M10.3 3.6 1.9 18.2A2 2 0 0 0 3.6 21h16.8a2 2 0 0 0 1.7-2.8L13.7 3.6a2 2 0 0 0-3.4 0z"/><path d="M12 9v5" stroke="#fff" stroke-width="2.2" stroke-linecap="round"/><circle cx="12" cy="17.4" r="1.3" fill="#fff"/></svg>',
+  tower: '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M10 3h4l4 19M10 3 6 22M3 8h18M5 13h14M10 3 8.500 8l7.500 5-8.500 9M14 3l1.500 5L8 13l8.500 9"/></svg>',
+  check: '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-5-8.100"/><path d="m8 11.500 3.500 3.500L21 5.500"/></svg>',
+  clock: '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.500 2"/></svg>',
+  tick: '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.600" stroke-linecap="round" stroke-linejoin="round"><path d="m4 12.500 5 5L20 6.500"/></svg>'
+};
+
+function timeAgo(d) {
+  const s = Math.max(0, (Date.now() - new Date(d)) / 1000);
+  if (s < 60) return 'Just now';
+  if (s < 3600) return `${Math.floor(s / 60)}m ago`;
+  if (s < 86400) return `${Math.floor(s / 3600)}h ago`;
+  if (s < 604800) return `${Math.floor(s / 86400)}d ago`;
+  return new Date(d).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+}
+
+async function loadNotifs() {
+  if (!current || isAdmin()) return;
+  const uid = current.id;
+  const { data, error } = await supabaseClient.from('notifications').select('*')
+    .eq('user_id', uid).order('created_at', { ascending: false }).limit(50);
+  if (!current || current.id !== uid) return;          // signed out while loading
+  if (error) { console.error(error); notifError = 'Could not load notifications. Please try again.'; }
+  else { notifError = ''; notifs = data || []; }
+  updateBell();
+  if (!$('notifPanel').classList.contains('hidden')) drawNotifs();
+}
+
+function startNotifs() {
+  stopNotifs();
+  if (!current || isAdmin()) return;
+  loadNotifs();
+  notifTimer = setInterval(loadNotifs, 30000);          // backup if live updates are off
+  notifChannel = supabaseClient.channel(`notifs-${current.id}-${Date.now()}`)
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'notifications', filter: `user_id=eq.${current.id}` }, () => loadNotifs())
+    .subscribe();
+}
+
+function stopNotifs() {
+  clearInterval(notifTimer); notifTimer = null;
+  if (notifChannel) { supabaseClient.removeChannel(notifChannel); notifChannel = null; }
+  notifs = []; notifError = ''; notifAll = false;
+  closeNotifs();
+}
+
 function updateBell() {
-  const n = isAdmin() ? reports.filter(r => r.status === 'Received').length : 0;
-  $('bellDot').textContent = n; $('bellDot').classList.toggle('hidden', !n);
+  if (!current) return;
+  const n = isAdmin() ? reports.filter(r => r.status === 'Received').length : notifs.filter(x => !x.read).length;
+  $('bellDot').textContent = n > 99 ? '99+' : n;
+  $('bellDot').classList.toggle('hidden', !n);
 }
+
+function closeNotifs() {
+  $('notifPanel').classList.add('hidden');
+  $('bellBtn').setAttribute('aria-expanded', 'false');
+}
+
 function showBell() {
-  const list = isAdmin() ? reports.filter(r => r.status === 'Received').slice(0, 5) : mine().filter(r => r.status !== 'Received').slice(0, 5);
-  $('modalContent').innerHTML = `<h3 style="margin-bottom:12px">🔔 ${isAdmin() ? 'New reports' : 'Status updates'}</h3>` +
-    (list.length ? list.map(reportCard).join('') : '<div class="empty">Nothing new right now.</div>');
-  $('modal').classList.remove('hidden');
+  if (!current) return;
+  if (isAdmin()) {
+    const list = reports.filter(r => r.status === 'Received').slice(0, 5);
+    $('modalContent').innerHTML = `<h3 style="margin-bottom:12px">🔔 New reports</h3>` +
+      (list.length ? list.map(reportCard).join('') : '<div class="empty">Nothing new right now.</div>');
+    $('modal').classList.remove('hidden');
+    return;
+  }
+  if (!$('notifPanel').classList.contains('hidden')) return closeNotifs();
+  notifAll = false;
+  drawNotifs();
+  $('notifPanel').classList.remove('hidden');
+  $('bellBtn').setAttribute('aria-expanded', 'true');
+  loadNotifs();
 }
+
+function notifItem(n) {
+  const kind = n.type === 'outage' ? ['alert', 'Alert', n.category === 'Electricity' ? NI.tower : NI.warn]
+    : n.type === 'eta' ? ['eta', 'Update', NI.clock]
+    : ['done', n.type === 'resolved' ? 'Resolved' : 'Restored', NI.check];
+  return `<button type="button" class="nitem ${kind[0]} ${n.read ? '' : 'unread'}" onclick="openNotif('${e(n.id)}')">
+    <span class="ndot"></span><span class="nico">${kind[2]}</span>
+    <span class="nbody"><b>${e(n.title)}</b><span class="ntext">${e(n.body)}</span><span class="ntime">${NI.clock}${timeAgo(n.created_at)}</span></span>
+    <span class="ntag">${kind[1]}</span></button>`;
+}
+
+function drawNotifs() {
+  const list = notifAll ? notifs : notifs.slice(0, NOTIF_PREVIEW);
+  const unread = notifs.some(n => !n.read);
+  const old = $('notifPanel').querySelector('.nlist'), top = old ? old.scrollTop : 0;
+  $('notifPanel').innerHTML = `<div class="nhead"><span class="nhead-ico">${NI.bell}</span><h3>Notifications</h3>
+      ${unread ? `<button type="button" class="nmark" onclick="markAllRead()">${NI.tick}Mark all as read</button>` : ''}</div>` +
+    (list.length ? `<div class="nlist">${list.map(notifItem).join('')}</div>`
+      : `<div class="nempty">${e(notifError || 'There’s no notification.')}</div>`) +
+    (notifs.length > NOTIF_PREVIEW ? `<button type="button" class="nall" onclick="toggleAllNotifs()">${notifAll ? 'Show less' : 'View all notifications ›'}</button>` : '');
+  const now = $('notifPanel').querySelector('.nlist'); if (now) now.scrollTop = top;
+}
+
+function toggleAllNotifs() { notifAll = !notifAll; drawNotifs(); }
+
+async function markRead(ids) {
+  if (!ids.length) return;
+  notifs.forEach(n => { if (ids.includes(n.id)) n.read = true; });
+  updateBell(); drawNotifs();
+  const { error } = await supabaseClient.from('notifications').update({ read: true }).in('id', ids);
+  if (error) { console.error(error); await loadNotifs(); }
+}
+
+function markAllRead() { return markRead(notifs.filter(n => !n.read).map(n => n.id)); }
+
+async function openNotif(id) {
+  const n = notifs.find(x => x.id === id); if (!n) return;
+  if (!n.read) await markRead([n.id]);
+  try { await loadReports(); } catch (err) { console.error(err); }
+  if (n.report_id && mine().some(r => r.id === n.report_id)) {
+    closeNotifs(); selectedReportId = n.report_id; openApp('status');
+  }
+}
+
+document.addEventListener('click', ev => { if (!ev.composedPath().includes($('bellWrap'))) closeNotifs(); });
+document.addEventListener('keydown', ev => { if (ev.key === 'Escape') closeNotifs(); });
 
 async function submitReport(isSOS = false, loc = '') {
   if (!current) return;
@@ -302,19 +445,25 @@ function reportCard(r) {
 function statusPage() {
   const m = mine();
   const r = m.find(x => x.id === selectedReportId) || m[0];
-  const head = header('Report Status', 'Track the current status of your reports.');
-  if (!r) { $('main').innerHTML = head + `<div class="card empty">No reports yet.<br><br><button class="primary" onclick="openApp('report')">File a Report</button></div>`; return; }
-  const fire = r.category === 'Fire', done = r.status === 'Restored';
+  const chart = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="12" width="4.500" height="9" rx="1" fill="#fff"/><rect x="9.800" y="7" width="4.500" height="14" rx="1" fill="#fff"/><rect x="16.500" y="3" width="4.500" height="18" rx="1" fill="#fff"/></svg>';
+  const head = `<div class="fr-head rs-page-head"><div class="fr-icon">${chart}</div><div><h1>Report Status</h1><p class="muted small">Track the current status of your reports.</p></div></div>`;
+  if (!r) { $('main').innerHTML = `<div class="card fr-card">${head}<div class="empty">No reports yet.<br><br><button class="primary" onclick="openApp('report')">File a Report</button></div></div>`; return; }
+  const done = r.status === 'Restored';
   const idx = done ? 2 : r.status === 'In Progress' ? 1 : 0;
-  const steps = [['Reported', ''], ['In Progress', r.eta_hours != null && !done ? `(Estimated: ${e(r.eta_hours)} hr)` : ''], [fire ? 'Resolved' : 'Restoration', done ? '(Done)' : '(Pending)']];
-  const icon = { Water: '💧', Electricity: '⚡', Fire: '🔥' }[r.category] || '⚠';
+  const steps = [['Reported', ''], ['In Progress', r.eta_hours != null && !done ? `(Estimated: ${e(r.eta_hours)} hr)` : ''], ['Restoration', done ? '(Done)' : '(Pending)']];
+  const icon = { Water: FI.water, Electricity: FI.elec }[r.category] || '⚠';
   const label = ['Water', 'Electricity'].includes(r.category) ? r.category + ' Outage' : r.category;
-  $('main').innerHTML = head + `<div class="card" style="max-width:800px">
-      <div class="rs-head"><div><b style="font-size:15px">${icon} Report #${e(r.report_code)}</b><br><span class="cat ${catCls(r.category)}">${e(label)}</span></div>
-        <span class="small muted">Submitted: ${new Date(r.created_at).toLocaleString()}</span></div>
-      <div class="stepper">${steps.map(([s, sub], i) => { const dn = i < idx || (done && i === 2); return `<div class="step ${dn ? 'done' : i === idx ? 'now' : ''}"><i>${dn ? '✓' : ''}</i><b>${s}</b><br><small>${sub}</small></div>`; }).join('')}</div>
-      <div class="notice info" style="margin-top:16px">ℹ ${done ? (fire ? 'The fire has been resolved.' : 'Service has been restored.') : `The ${fire ? 'response' : 'restoration'} is currently in progress. Please check again for updates.`}</div>
-      <button class="secondary outline" onclick="openApp('dashboard')">← Back to Dashboard</button></div>`;
+  const dt = new Date(r.created_at);
+  const when = `${dt.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })} • ${dt.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}`;
+  const info = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" fill="#3a4fd6"/><path d="M12 11v6" stroke="#fff" stroke-width="2.200" stroke-linecap="round"/><circle cx="12" cy="7.500" r="1.300" fill="#fff"/></svg>';
+  $('main').innerHTML = `<div class="card fr-card rs-card">${head}
+      <div class="rs-box">
+        <div class="rs-head"><div class="rs-title"><span class="rs-ico">${icon}</span><div><b>Report #${e(r.report_code)}</b><span class="rs-cat">${e(label)}</span></div></div>
+          <span class="rs-date">Submitted: ${e(when)}</span></div>
+        <div class="stepper rs" style="--p:${idx * 50}%">${steps.map(([s, sub], i) => { const dn = i < idx || (done && i === 2); return `<div class="step ${dn ? 'done' : i === idx ? 'now' : ''}"><i>${dn ? '✓' : ''}</i><b>${s}</b><br><small>${sub}</small></div>`; }).join('')}</div>
+        <div class="notice info rs-note"><span class="rs-info">${info}</span><span>${done ? 'Service has been restored.' : 'The restoration is currently in progress. Please check again for updates.'}</span></div>
+      </div>
+      <button class="secondary outline back-btn" onclick="openApp('dashboard')"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5M11 6l-6 6 6 6" fill="none" stroke="currentColor" stroke-width="2.200" stroke-linecap="round" stroke-linejoin="round"/></svg> Back to Dashboard</button></div>`;
 }
 
 let manageFilter = 'All', selectedManage = null, manageView = 'list', manageSearch = '', manageDate = '', managePg = 1;
@@ -322,78 +471,6 @@ const PER_PAGE = 5;
 const admSt = r => ({ Received: 'Pending', Queued: 'On Hold', 'In Progress': 'In Progress', Restored: doneWord(r) }[r.status] || r.status);
 const stCls = r => r.status === 'Restored' ? 'green' : r.status === 'Received' ? 'amber' : r.status === 'Queued' ? '' : 'blue';
 const prCls = p => ({ High: 'red', Medium: 'amber', Low: 'green' }[p] || '');
-
-function activePage() {
-  if (!isAdmin()) return openApp('dashboard');
-  const act = reports.filter(r => r.status !== 'Restored');
-  $('main').innerHTML = header('View Active Activity', 'All reports that are still waiting for restoration.') +
-    card('Active reports', act.length ? act.map(reportCard).join('') : '<div class="empty">No active reports.</div>');
-}
-function setManageFilter(f) { manageFilter = f; managePg = 1; managePage(); }
-function setManageSearch(v) { manageSearch = v; managePg = 1; managePage(); const i = $('mSearch'); i.focus(); i.setSelectionRange(v.length, v.length); }
-function setManageDate(v) { manageDate = v; managePg = 1; managePage(); }
-function gotoPg(n) { managePg = n; managePage(); }
-function selectManage(id) { selectedManage = id; manageView = 'detail'; managePage(); }
-function backToList() { manageView = 'list'; managePage(); }
-
-function managePage() {
-  if (!isAdmin()) return openApp('dashboard');
-  if (manageView === 'detail') return manageDetail();
-  const tabs = [['All', '🔷 All Reports'], ['High', '🔺 High Priority'], ['Medium', '🔶 Medium Priority'], ['Low', '🟢 Low Priority']];
-  const q = manageSearch.toLowerCase();
-  const list = reports.filter(r => (manageFilter === 'All' || r.priority === manageFilter)
-    && (!manageDate || new Date(r.created_at).toLocaleDateString('en-CA') === manageDate)
-    && (!q || [r.report_code, r.category, r.barangay, r.landmark, r.user_name].join(' ').toLowerCase().includes(q)));
-  const pages = Math.max(1, Math.ceil(list.length / PER_PAGE));
-  managePg = Math.min(managePg, pages);
-  const rows = list.slice((managePg - 1) * PER_PAGE, managePg * PER_PAGE);
-  const from = list.length ? (managePg - 1) * PER_PAGE + 1 : 0;
-  $('main').innerHTML = header('Manage Reports', 'Review and update utility reports from users.') +
-    `<div class="mtools"><div class="vtabs" style="margin:0">${tabs.map(([k, l]) => `<button class="${manageFilter === k ? 'on' : ''}" onclick="setManageFilter('${k}')">${l}</button>`).join('')}</div>
-      <input type="text" id="mSearch" placeholder="🔍 Search reports..." value="${e(manageSearch)}" oninput="setManageSearch(this.value)">
-      <input type="date" value="${e(manageDate)}" onchange="setManageDate(this.value)" title="Filter by date"></div>` +
-    (rows.length ? `<div class="card table-wrap"><table><thead><tr><th>Report ID</th><th>Category</th><th>Location</th><th>Barangay</th><th>Priority</th><th>Duration</th><th>Status</th><th>Actions</th></tr></thead><tbody>
-      ${rows.map(r => `<tr><td>#${e(r.report_code)}</td><td>${catIcon(r.category)} ${e(r.category)}</td><td>${e(r.landmark)}</td><td>${e(r.barangay)}</td>
-        <td><span class="pill ${prCls(r.priority)}">${e(r.priority)}</span></td><td>${e(r.duration_hours)} hrs</td>
-        <td><span class="pill ${stCls(r)}">${e(admSt(r))}</span></td>
-        <td><button class="secondary" onclick="selectManage('${r.id}')">View</button></td></tr>`).join('')}
-      </tbody></table>
-      <div class="pager"><span>Showing ${from}–${from + rows.length - 1} of ${list.length} reports</span>
-        <div class="actions"><button class="secondary" ${managePg <= 1 ? 'disabled' : ''} onclick="gotoPg(${managePg - 1})">‹</button>
-        <span class="pill">${managePg} / ${pages}</span>
-        <button class="secondary" ${managePg >= pages ? 'disabled' : ''} onclick="gotoPg(${managePg + 1})">›</button></div></div></div>`
-      : '<div class="card empty">No reports found.</div>');
-}
-
-const catIcon = c => ({ Water: '💧', Electricity: '⚡', Fire: '🔥' }[c] || '🚨');
-let mapScale = 1;
-function mapZoom(d) { mapScale = Math.min(2.2, Math.max(.6, mapScale + d)); $('mapInner').style.transform = `scale(${mapScale})`; }
-function manageDetail() {
-  const r = reports.find(x => x.id === selectedManage);
-  if (!r) { manageView = 'list'; return managePage(); }
-  mapScale = 1;
-  const hist = [{ t: r.created_at, text: 'Report submitted by user' }, ...(Array.isArray(r.history) ? r.history : [])];
-  const opt = (arr, val) => arr.map(([v, l]) => `<option value="${v}" ${val === v ? 'selected' : ''}>${l}</option>`).join('');
-  const word = r.category === 'Fire' ? 'Resolution' : 'Restoration';
-  const row = (ic, k, v) => `<span>${ic} ${k}</span><b>${v}</b>`;
-  $('main').innerHTML = `<button class="secondary" onclick="backToList()">← Back to Reports</button>
-    <div class="mdetail mt">
-      ${card(`${catIcon(r.category)} Report Details`, `<div class="kv">
-        ${row('🆔', 'Report ID', '#' + e(r.report_code))}${row('📂', 'Category', catIcon(r.category) + ' ' + e(r.category))}
-        ${row('📍', 'Location', e(r.landmark) + ', ' + e(r.barangay))}${row('⚑', 'Priority', `<span class="pill ${prCls(r.priority)}">${e(r.priority)}</span>`)}
-        ${row('⏱', 'Duration', e(r.duration_hours) + ' hrs')}${row('📅', 'Submitted At', new Date(r.created_at).toLocaleString())}
-        ${row('◉', 'Status', `<span class="pill ${stCls(r)}">${e(admSt(r))}</span>`)}${row('📝', 'Description', e(r.details || 'No description'))}</div>`)}
-      ${card('📍 Location Map', `<div id="detailMap" class="mapbox big"></div>`)}
-      ${card('🕒 Update Report Status', `<div class="field"><label>Estimated ${word}</label><div class="formrow"><input id="dEta" type="number" min="0" step="0.5" value="${r.eta_hours ?? ''}"><select id="dUnit"><option>Hours</option><option>Days</option></select></div></div>
-        <div class="field"><label>Priority</label><select id="dPri">${opt(['Unassigned', 'High', 'Medium', 'Low'].map(x => [x, x]), r.priority)}</select></div>
-        <div class="field"><label>Current Status</label><select id="dStatus">${opt([['Received', 'Pending'], ['Queued', 'On Hold'], ['In Progress', 'In Progress'], ['Restored', doneWord(r)]], r.status)}</select></div>
-        <div class="field"><label>Admin Notes</label><textarea id="dNotes" rows="3" placeholder="Notes for the team...">${e(r.admin_notes || '')}</textarea></div>
-        <button class="primary" style="width:100%;padding:13px" onclick="saveDetail('${r.id}')">💾 Save Changes</button>
-        <div class="note" style="margin-top:12px">ℹ This report will be updated automatically once the ${word.toLowerCase()} is completed.</div>`)}
-    </div>
-    <div class="mt">${card('🕘 Report History', hist.map(h => `<div class="hist">● ${new Date(h.t).toLocaleString()} — ${e(h.text)}</div>`).join(''))}</div>`;
-  coordsFor(r).then(c => { const mp = mountMap('detailMap', c, 16); if (!mp) return; L.marker(c).addTo(mp).bindPopup(`<b>${e(r.report_code)}</b><br>${e(r.barangay)} · ${e(r.landmark)}`).openPopup(); });
-}
 
 async function saveDetail(id) {
   const r = reports.find(x => x.id === id), n = $('dEta').value, status = $('dStatus').value;
@@ -427,12 +504,12 @@ async function saveReport(id) {
 const TASKS = [['review','Review Report'],['check','Check Location'],['crew','Assign Crew'],['update','Update Status']];
 const sim = { steps: 0, handovers: 0 };
 const taskDone = {};
-const doneWord = r => r.category === 'Fire' ? 'Resolved' : 'Restored';
+const doneWord = () => 'Restored';
 const stText = r => r.status === 'Restored' ? doneWord(r) : r.status;
 const hhmm = d => new Date(d).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 const urg = p => ({ High: 1, Medium: 2, Low: 3 }[p] || 3);
 const stLabel = s => ({ Received: 'In Queue', Queued: 'On Hold', 'In Progress': 'In Progress', Restored: 'Resolved' }[s] || s);
-const catCls = c => c === 'Water' ? 'water' : c === 'Electricity' ? 'elec' : 'fire';
+const catCls = c => c === 'Water' ? 'water' : c === 'Electricity' ? 'elec' : 'sos';
 const catColor = c => c === 'Water' ? '#38d0f0' : c === 'Electricity' ? '#ffb43a' : '#ff5c6c';
 
 function taskCard(r) {
@@ -449,61 +526,94 @@ function taskCard(r) {
     </div></div>`;
 }
 
+let taskFilter = 'All';
+function setTaskFilter(v) { taskFilter = v; realtimePage(); }
+const shownTasks = () => reports.filter(r => r.status !== 'Restored' && (taskFilter === 'All' || r.status === taskFilter));
+
+function terminalLines() {
+  const t = d => new Date(d).toLocaleTimeString('en-GB');
+  const now = t(Date.now());
+  const line = (time, who, text) => `<div class="tl"><span class="tt">[${time}]</span><span class="tw ${who === 'USER' ? 'u' : ''}">[${who}]</span><span>${text}</span></div>`;
+  const k = text => line(now, 'KERNEL', text);
+  const out = [k('WATT-CH OS v1.0.0 <em>- System Online</em>'), k('Initializing utility monitoring services...')];
+  reports.slice(0, 4).reverse().forEach(r => {
+    const when = new Date(r.created_at).toDateString() === new Date().toDateString() ? t(r.created_at) : new Date(r.created_at).toLocaleDateString('en-US', { month: 'short', day: '2-digit' });
+    out.push(line(when, 'USER', `Report submitted: ${e(r.report_code)} - ${e(catLabel(r.category))} (${e(r.barangay)})`),
+      line(when, 'KERNEL', `Process ${e(r.report_code)}: ${e(stLabel(r.status))} (Priority: ${e(r.priority)})`));
+  });
+  UTIL.forEach(c => {
+    const list = [...barangays].sort((a, b) => pctB(c, a) - pctB(c, b)).slice(0, 3);
+    out.push('<div class="gap"></div>', k(`Checking ${c.toLowerCase()} status...`), k(list.map(b => `${e(b)}: <em>${pctB(c, b)}%</em>`).join(' &nbsp;|&nbsp; ')));
+  });
+  const n = s => reports.filter(r => s.includes(r.status)).length;
+  const urgent = reports.filter(r => r.status !== 'Restored' && (r.sos || r.priority === 'High')).length;
+  out.push('<div class="gap"></div>', k(urgent ? `<em>${urgent} critical report(s) open.</em>` : 'No critical reports.'),
+    k(`Scheduler queue: ready <em>${n(['Received', 'Queued'])}</em> | running <em>${n(['In Progress'])}</em> | terminated <em>${n(['Restored'])}</em>`),
+    k('Next check in 20 seconds.<span class="cursor">_</span>'));
+  return out.join('');
+}
+
 function realtimePage() {
   if (!isAdmin()) return openApp('dashboard');
   const waiting = reports.filter(r => r.status === 'Received' || r.status === 'Queued');
-  const run = reports.filter(r => r.status === 'In Progress');
-  const done = reports.filter(r => r.status === 'Restored');
   const today = new Date().toDateString();
-  const doneToday = done.filter(r => new Date(r.created_at).toDateString() === today).length;
-  const act = reports.filter(r => r.status !== 'Restored');
-
-  const tabs = `<div class="vtabs wide"><button class="${!storyView ? 'on' : ''}" onclick="setView(false)">🖥 OS View</button>
-    <button class="${storyView ? 'on' : ''}" onclick="setView(true)">📖 Story View</button></div>`;
+  const doneToday = reports.filter(r => r.status === 'Restored' && new Date(lastTime(r)).toDateString() === today).length;
+  const tabs = `<div class="vtabs wide"><button class="${!storyView ? 'on' : ''}" onclick="setView(false)">${AI.term} OS View</button>
+    <button class="${storyView ? 'on' : ''}" onclick="setView(true)">${AI.book} Story View</button></div>`;
+  // keep whatever the admin is typing when the page refreshes itself
+  const keep = {}, focus = document.activeElement && document.activeElement.id, scroll = $('taskList') ? $('taskList').scrollTop : 0;
+  ['cCat', 'cUrg', 'cSteps', 'cArea', 'cName', 'cTime'].forEach(id => { if ($(id)) keep[id] = $(id).value; });
+  killMap();
 
   let body;
   if (!storyView) {
-    const log = [`<span class="green">WATT-CH OS :: UTILITY RESPONSE KERNEL — ONLINE</span>`,
-      `[PROCESS] ${reports.length} report process(es) loaded`, `[READY] ${waiting.length} report(s) queued`,
-      `[RUNNING] ${run.length} report(s) in progress`, `[TERMINATED] ${done.length} report(s) restored`,
-      ...act.slice(0, 8).map(r => `[${e(stText(r).toUpperCase())}] ${e(r.report_code)} · ${e(r.category)} · ${e(r.barangay)} · ${e(r.priority)}`)];
-    body = `<div class="grid three">${metric('Ready queue', waiting.length, 'Waiting')}${metric('Running', run.length, 'Being handled')}${metric('Terminated', done.length, 'Restored')}</div>
-      <div class="mt">${card('System log', `<div class="terminal">${log.join('\n')}</div>`)}</div>`;
+    body = `<div class="term"><div class="term-bar"><i></i><i></i><i></i><span><b class="sd g"></b>Live</span></div><div id="term" class="term-body">${terminalLines()}</div></div>
+      <div class="grid os mt"><div class="mapwrap"><div id="osMap" class="mapbox big"></div>${legend}</div>
+        <div class="grid">${box('Current Status', `<div class="grid two" id="osStatus">${supplyMini()}</div>`)}${box('Recent Events', `<div id="osEvents">${eventList(4)}</div>`)}</div></div>`;
   } else {
-    body = `<div class="grid four">
-      ${metric('Elapsed Shift Steps', sim.steps, '')}${metric('Waiting in Repair Queue', waiting.length, '')}
-      ${metric('Resolved Today', doneToday, '')}${metric('Crew Handovers', sim.handovers, '')}</div>
+    const stat = (cls, ic, l, v) => `<div class="stat"><span class="stat-ico ${cls}">${ic}</span><div><small>${l}</small><b>${v}</b></div></div>`;
+    const shown = shownTasks();
+    const filter = `<select class="tfilter" aria-label="Filter tasks" onchange="setTaskFilter(this.value)">${[['All', 'All Active'], ['Received', 'In Queue'], ['Queued', 'On Hold'], ['In Progress', 'In Progress']].map(([v, l]) => `<option value="${v}" ${v === taskFilter ? 'selected' : ''}>${l}</option>`).join('')}</select>`;
+    body = `<div class="grid four">${stat('', AI.water, 'Elapsed Shift Steps', sim.steps)}${stat('', AI.hour, 'Waiting in Repair Queue', waiting.length)}${stat('green', AI.ok, 'Resolved Today', doneToday)}${stat('', AI.crew, 'Crew Handovers', sim.handovers)}</div>
     <div class="story-grid mt">
-      ${card('File a Utility Complaint', `<p class="muted small" style="margin:-8px 0 12px">Log a Water or Electricity issue for barangay handling</p>
-        <div class="formrow">
-          <div class="field"><label>Utility Category</label><select id="cCat"><option value="Water">💧 Water Interruption</option><option value="Electricity">⚡ Electricity Interruption</option></select></div>
-          <div class="field"><label>Urgency (1 = Highest)</label><input id="cUrg" type="number" min="1" max="3" value="2"></div>
-          <div class="field"><label>Estimated Work (Steps)</label><input id="cSteps" type="number" min="1" value="3"></div>
-          <div class="field"><label>Area / Purok</label><input id="cArea" list="brgyList" placeholder="e.g., Salawag Purok 3"><datalist id="brgyList">${barangays.map(b => `<option value="${e(b)}">`).join('')}</datalist></div>
-        </div>
-        <div class="formrow"><div class="field"><label>Resident / Caller Name</label><input id="cName" placeholder="e.g., Elena Ramos"></div>
-          <div class="field"><label>Time of Complaint</label><input id="cTime" type="time" value="${new Date().toTimeString().slice(0, 5)}"></div></div>
-        <button class="primary" style="width:100%" onclick="addComplaint()">+ Submit Complaint</button>
-        <h3 style="margin:16px 0 8px">Dispatch Note</h3>
-        <div class="note">Complaints are queued. Use the task buttons to review, assign a crew, update, hold or resolve each case.</div>`)}
-      ${card('Submitted Complaints &amp; Field Tasks', `<p class="muted small" style="margin:-8px 0 10px">Click a task pill to mark it complete, or put a case on hold while waiting for parts or site checks</p>
-        <div class="tasks">${act.length ? act.map(taskCard).join('') : '<div class="empty">No active complaints.</div>'}</div>`)}
+      ${box('File a Utility Complaint', `<div class="formrow">
+          <div class="field"><label for="cCat">Utility Category</label><select id="cCat"><option value="Water">💧 Water Interruption</option><option value="Electricity">⚡ Electricity Interruption</option></select></div>
+          <div class="field"><label for="cUrg">Urgency (1=Highest)</label><select id="cUrg"><option>1</option><option selected>2</option><option>3</option></select></div>
+          <div class="field"><label for="cSteps">Estimated Work (Steps)</label><input id="cSteps" type="number" min="1" value="3"></div>
+          <div class="field"><label for="cArea">Area / Purok</label><input id="cArea" list="brgyList" placeholder="e.g., Purok 3"><datalist id="brgyList">${barangays.map(b => `<option value="${e(b)}">`).join('')}</datalist></div>
+          <div class="field"><label for="cName">Resident / Caller Name</label><input id="cName" placeholder="e.g., Elena Ramos"></div>
+          <div class="field"><label for="cTime">Time of Complaint</label><input id="cTime" type="time" value="${new Date().toTimeString().slice(0, 5)}"></div></div>
+        <button class="savebtn" onclick="addComplaint()">${AI.plane} Submit Complaint</button>
+        <h4 class="dn-title">Dispatch Note</h4><p class="dn">Water and Electricity reports are queued. Use the task buttons to review, assign a crew, update, hold or resolve each case.</p>`, AI.doc, '', 'glow')}
+      ${box('Submitted Complaints &amp; Field Tasks', `<p class="boxsub">Click a task pill to mark it complete, or put a case on hold while waiting for parts or site checks.</p>
+        <div class="tasks" id="taskList">${shown.length ? shown.map(taskCard).join('') : '<div class="empty">No complaints here.</div>'}</div>`, '', filter, 'glow')}
     </div>
     <div class="grid two mt">
-      ${card('Recent Events', `<div class="table-wrap"><table style="min-width:0"><thead><tr><th>Time</th><th>Event</th><th>Details</th></tr></thead><tbody>
-        ${reports.slice(0, 4).map(r => `<tr><td><span class="dot" style="background:${catColor(r.category)}"></span> ${new Date(r.created_at).toLocaleString()}</td>
-        <td>${e(r.category)} ${r.status === 'Restored' ? doneWord(r).toLowerCase() : 'reported'}</td><td>${e(r.barangay)}</td></tr>`).join('') || '<tr><td colspan="3" class="empty">No events yet.</td></tr>'}
-        </tbody></table></div>`)}
-      ${card('Barangay Activity Log', `<p class="muted small" style="margin:-8px 0 10px">Recent submissions, holds, handovers, and completions</p>
-        ${reports.slice(0, 4).map(r => `<div class="logrow"><span>New ${e(r.category.toLowerCase())} complaint (${e(r.report_code)}) logged in ${e(r.barangay)}.</span>
-        <small>Step ${Object.values(taskDone[r.id] || {}).filter(Boolean).length}</small></div>`).join('') || '<div class="empty">No activity yet.</div>'}`)}
+      ${box('Recent Events', `<div class="atable table-wrap"><table><thead><tr><th>Time</th><th>Event</th><th>Details</th></tr></thead><tbody>
+        ${reports.slice(0, 4).map(r => `<tr><td><i class="sd ${evDot(r)}"></i>${new Date(lastTime(r)).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</td><td>${e(eventText(r))}</td><td>${e(r.barangay)}</td></tr>`).join('') || '<tr><td colspan="3" class="empty">No events yet.</td></tr>'}
+        </tbody></table></div>`, AI.clock, `<button class="linkbtn" onclick="openApp('manage')">View All →</button>`, 'glow')}
+      ${box('Barangay Activity Log', `<p class="boxsub">Recent submissions, holds, handovers, and completions</p>
+        ${reports.slice(0, 3).map(r => `<div class="logrow"><span>New ${e(r.category.toLowerCase())} complaint (${e(r.report_code)}) logged in ${e(r.barangay)}.</span><small>Step ${Object.values(taskDone[r.id] || {}).filter(Boolean).length}</small></div>`).join('') || '<div class="empty">No activity yet.</div>'}`, AI.doc, '', 'glow')}
     </div>`;
   }
-  $('main').innerHTML = header('View Realtime Utility Status', 'Monitor the current status of water and electricity in all barangays.',
-    `<button class="secondary" onclick="refreshNow()">⟳ Refresh</button>`) + tabs + body;
+  $('main').innerHTML = apanel('', ahead(AI.monitor, 'View Realtime Utility Status', 'Monitor the current status of water and electricity in all barangays.',
+    `<button class="backbtn" onclick="refreshNow()">⟳ Refresh</button>`) + tabs + body);
+  if (!storyView) { $('term').scrollTop = $('term').scrollHeight; drawStatusMap('osMap'); return; }
+  Object.entries(keep).forEach(([id, v]) => { if ($(id)) $(id).value = v; });
+  if (keep.cCat !== undefined && focus && $(focus)) $(focus).focus();
+  $('taskList').scrollTop = scroll;
 }
 function setView(v) { storyView = v; realtimePage(); }
-async function refreshNow() { await loadReports(); realtimePage(); }
+async function refreshNow() {
+  await loadReports();
+  if (page !== 'realtime') return;
+  updateBell();
+  if (storyView || !$('term')) return realtimePage();
+  // OS view: update in place so the map does not flash
+  $('term').innerHTML = terminalLines(); $('term').scrollTop = $('term').scrollHeight;
+  $('osStatus').innerHTML = supplyMini(); $('osEvents').innerHTML = eventList(4);
+  drawPins(activeMap);
+}
 
 async function taskAct(id, key) {
   (taskDone[id] ||= {})[key] = true;
@@ -537,41 +647,229 @@ async function addComplaint() {
   if (error) return alert(error.message);
   await supabaseClient.from('reports').update({ priority: ['High', 'Medium', 'Low'][u - 1] }).eq('id', data.id);
   sim.steps++;
+  ['cArea', 'cName'].forEach(id => { if ($(id)) $(id).value = ''; });
   await loadReports(); realtimePage();
 }
 
 function analysisPage() {
   if (!isAdmin()) return openApp('dashboard');
   const now = new Date(), months = [];
-  for (let i = 5; i >= 0; i--) { const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
-    months.push({ l: d.toLocaleString('en', { month: 'short' }), n: reports.filter(r => { const c = new Date(r.created_at); return c.getMonth() === d.getMonth() && c.getFullYear() === d.getFullYear(); }).length }); }
-  const max = Math.max(1, ...months.map(m => m.n)), W = 380, H = 170;
-  const pts = months.map((m, i) => [24 + i * (W - 48) / 5, H - 30 - (m.n / max) * (H - 60)]);
-  const line = `<svg viewBox="0 0 ${W} ${H}" style="width:100%"><polyline points="${pts.map(p => p.join(',')).join(' ')}" fill="none" stroke="#38d0f0" stroke-width="3"/>
-    ${pts.map((p, i) => `<circle cx="${p[0]}" cy="${p[1]}" r="4" fill="#5b7bff"/><text x="${p[0]}" y="${H - 8}" fill="#9aa9d6" font-size="10" text-anchor="middle">${months[i].l}</text><text x="${p[0]}" y="${p[1] - 9}" fill="#e8eeff" font-size="10" text-anchor="middle">${months[i].n}</text>`).join('')}</svg>`;
+  for (let i = 5; i >= 0; i--) {
+    const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
+    const inMonth = reports.filter(r => { const c = new Date(r.created_at); return c.getMonth() === d.getMonth() && c.getFullYear() === d.getFullYear(); });
+    months.push({ l: d.toLocaleString('en', { month: 'short' }), full: d.toLocaleString('en', { month: 'long' }), n: inMonth.length,
+      v: UTIL.map(c => inMonth.filter(r => r.category === c).length) });
+  }
+  const max = Math.ceil(Math.max(3, ...months.flatMap(m => m.v)) / 3) * 3, W = 460, H = 220;
+  const x = i => 42 + i * (W - 60) / 5, y = n => H - 28 - (n / max) * (H - 48);
+  const colors = ['#1ea7ff', '#8b5cf6'];
+  const chart = `<div class="legend">${UTIL.map((c, i) => `<span><i style="background:${colors[i]}"></i>${c}</span>`).join('')}</div>
+    <svg class="lchart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Water and electricity reports per month">
+    ${[0, 1, 2, 3].map(k => `<line x1="34" x2="${W - 8}" y1="${y(max * k / 3)}" y2="${y(max * k / 3)}"/><text x="20" y="${y(max * k / 3) + 4}">${max * k / 3}</text>`).join('')}
+    ${months.map((m, i) => `<text x="${x(i)}" y="${H - 6}">${m.l}</text>`).join('')}
+    ${colors.map((col, s) => `<polyline points="${months.map((m, i) => `${x(i)},${y(m.v[s])}`).join(' ')}" fill="none" stroke="${col}" stroke-width="2.5"/>${months.map((m, i) => `<circle cx="${x(i)}" cy="${y(m.v[s])}" r="4.5" fill="${col}"><title>${UTIL[s]} ${m.l}: ${m.v[s]}</title></circle>`).join('')}`).join('')}</svg>`;
   const byB = barangays.map(b => [b, reports.filter(r => r.barangay === b).length]).sort((a, b) => b[1] - a[1]);
   const total = reports.length, top = byB[0];
-  const cats = ['Water', 'Electricity', 'Emergency SOS'].map(c => [c, reports.filter(r => r.category === c).length]).sort((a, b) => b[1] - a[1]);
+  const count = (c, list = reports) => list.filter(r => r.category === c).length;
+  const w = count('Water'), el = count('Electricity');
+  const hi = Math.max(w, el), lo = Math.min(w, el);
+  const compare = !hi ? 'No water or electricity reports yet.' : w === el ? 'Water and electricity outages are reported equally often.'
+    : lo === 0 ? `Only ${w > el ? 'water' : 'electricity'} outages have been reported so far.`
+    : `${w > el ? 'Water' : 'Electricity'} outages are ${Math.round((hi - lo) / lo * 100)}% more frequent than ${w > el ? 'electricity' : 'water'} outages.`;
+  const peak = [...months].sort((a, b) => b.n - a.n)[0];
   const open = reports.filter(r => r.status !== 'Restored').length;
-  $('main').innerHTML = header('View Analysis', 'Analyze data and get insights.') +
-    `<div class="grid two">
-      ${card('Report Frequency (Last 6 Months)', line)}
-      ${card('Barangays by Frequent Outages', byB.slice(0, 5).map(([b, n]) => `<div class="statusline"><b style="width:120px">${e(b)}</b><div class="bar" style="flex:1"><i style="width:${total ? Math.round(n / total * 100) : 0}%"></i></div><span>${n}</span></div>`).join('') || '<div class="empty">No data yet.</div>')}
+  const insights = total ? [compare, peak.n ? `${peak.full} had the most reports in the last 6 months (${peak.n}).` : 'No reports in the last 6 months.', `${open} report(s) still open, ${total - open} restored.`] : [];
+  let rec = '<div class="empty">Not enough data yet.</div>';
+  if (top && top[1]) {
+    const here = reports.filter(r => r.barangay === top[0]), hw = count('Water', here), he = count('Electricity', here);
+    const tip = hw > he ? 'additional water tanks' : he > hw ? 'solar panel installation' : 'solar panel installation and additional water tanks';
+    rec = `<div class="rec"><span class="rec-ico">${AI.solar}</span><div><h4>${e(top[0])}</h4><p>Highest number of reports (${top[1]} of ${total}).<br>Recommended for inspection, and consider ${tip}.</p></div></div>`;
+  }
+  $('main').innerHTML = apanel('', ahead(AI.chart, 'View Analysis', 'Analyze historical data and get insights.') +
+    `<div class="grid ana">
+      ${box('Report Frequency (Last 6 Months)', chart, '', '', 'glow')}
+      ${box('Barangays by Frequent Outages', top && top[1] ? byB.slice(0, 5).map(([b, n]) => `<div class="hbar"><span>${e(b)}</span><div><i style="width:${Math.round(n / top[1] * 100)}%"></i></div><b>${n}</b></div>`).join('') : '<div class="empty">No data yet.</div>', '', '', 'glow')}
     </div>
-    <div class="grid two mt">
-      ${card('Priority Recommendation', top && top[1] ? `<p class="small"><b>${e(top[0])}</b> has the most reports (${top[1]} of ${total}). Prioritize inspection and restoration here.</p>` : '<div class="empty">Not enough data yet.</div>')}
-      ${card('Report Insights', total ? `<ul class="small" style="padding-left:18px;line-height:1.9"><li>${e(cats[0][0])} is the most reported category (${cats[0][1]}).</li><li>${open} report(s) are still open; ${total - open} restored.</li><li>${total} report(s) in total.</li></ul>` : '<div class="empty">No reports yet.</div>')}
-    </div>`;
+    <div class="grid ana mt">
+      ${box('Priority Recommendation', rec, `<span class="gold">${AI.star}</span>`, '', 'glow')}
+      ${box('Report Insights', insights.length ? insights.map(t => `<div class="insight"><span>${AI.ok}</span>${e(t)}</div>`).join('') : '<div class="empty">No reports yet.</div>', AI.bulb, '', 'glow')}
+    </div>`);
 }
-async function sendSOS() {
-  if (!current) return alert('Please sign in first.');
-  if (!confirm('Send an Emergency SOS now? Use only for urgent emergencies.')) return;
-  let loc = '';
-  try {
-    const p = await new Promise((res, rej) => navigator.geolocation.getCurrentPosition(res, rej, { timeout: 8000 }));
-    loc = `${p.coords.latitude.toFixed(5)}, ${p.coords.longitude.toFixed(5)}`; sosCoords = [p.coords.latitude, p.coords.longitude];
-  } catch (_) { loc = 'Location permission not granted'; }
-  await submitReport(true, loc);
+
+/* ===== ADMIN UI ===== */
+const svgi = (d, extra = '') => `<svg viewBox="0 0 24 24" aria-hidden="true" fill="currentColor" ${extra}>${d}</svg>`;
+const AI = {
+  home: svgi('<path d="M12 2.5 2 11h3v10h5v-6h4v6h5V11h3z"/>'),
+  active: svgi('<path d="M8 2a5 5 0 0 0-5 5c0 3.500 5 9 5 9s5-5.500 5-9a5 5 0 0 0-5-5zm0 3.200a1.800 1.800 0 1 1 0 3.600 1.800 1.800 0 0 1 0-3.600zM17 9a4 4 0 0 0-4 4c0 2.800 4 8 4 8s4-5.200 4-8a4 4 0 0 0-4-4zm0 2.600a1.400 1.400 0 1 1 0 2.800 1.400 1.400 0 0 1 0-2.800z"/>'),
+  doc: svgi('<path d="M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zm2 5v2h10V8zm0 4v2h10v-2zm0 4v2h6v-2z" fill-rule="evenodd"/>'),
+  shield: svgi('<path d="M12 2 4 5v6c0 5 3.400 9 8 11 4.600-2 8-6 8-11V5zm-1.200 14L7 12.200l1.700-1.700 2.100 2.100 4.500-4.500L17 9.800z" fill-rule="evenodd"/>'),
+  monitor: svgi('<path d="M4 3h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-6v2h3v2H7v-2h3v-2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zm0 2v10h16V5z" fill-rule="evenodd"/><path d="M5 10h3l1.500-3 3 6 2-4 1 1h3.500" fill="none" stroke="currentColor" stroke-width="1.400"/>'),
+  chart: svgi('<rect x="3" y="12" width="5" height="9" rx="1"/><rect x="9.500" y="7" width="5" height="14" rx="1"/><rect x="16" y="3" width="5" height="18" rx="1"/>'),
+  logout: svgi('<path d="M10 4H5v16h5M10 12h11M17 8l4 4-4 4" fill="none" stroke="currentColor" stroke-width="2.200" stroke-linecap="round" stroke-linejoin="round"/>'),
+  water: FI.water, elec: FI.elec,
+  pin: svgi('<path d="M12 2a7 7 0 0 0-7 7c0 5 7 13 7 13s7-8 7-13a7 7 0 0 0-7-7zm0 4.500a2.500 2.500 0 1 1 0 5 2.500 2.500 0 0 1 0-5z" fill-rule="evenodd"/>'),
+  term: svgi('<path d="m4 6 6 6-6 6M12 19h8" fill="none" stroke="currentColor" stroke-width="2.600" stroke-linecap="round"/>'),
+  book: svgi('<path d="M2 5c3-1.500 6.500-1.500 9 .5V20c-2.500-2-6-2-9-.5zm20 0c-3-1.500-6.500-1.500-9 .5V20c2.500-2 6-2 9-.5z"/>'),
+  clock: svgi('<path d="M12 2a10 10 0 1 1 0 20 10 10 0 0 1 0-20zm-1 4v7l5 3 1-1.700-4-2.400V6z"/>'),
+  hour: svgi('<path d="M6 2h12v2h-1c0 4-2 6-3.500 8 1.500 2 3.500 4 3.500 8h1v2H6v-2h1c0-4 2-6 3.500-8C9 10 7 8 7 4H6z"/>'),
+  ok: svgi('<path d="M12 2a10 10 0 1 1 0 20 10 10 0 0 1 0-20zm-1.500 14.500 8-8-1.800-1.700-6.200 6.200-3-3-1.800 1.800z" fill-rule="evenodd"/>'),
+  crew: svgi('<circle cx="12" cy="8" r="3.500"/><circle cx="4.800" cy="10" r="2.500"/><circle cx="19.200" cy="10" r="2.500"/><path d="M6 20c0-4 2.500-6.500 6-6.500s6 2.500 6 6.500zM1 19c0-3 1.500-5 4-5l1.500.4C5 16 4.500 17.500 4.500 19zm22 0c0-3-1.500-5-4-5l-1.500.4c1.500 1.600 2 3.100 2 4.600z"/>'),
+  plane: svgi('<path d="M22 2 2 10l7 3 3 8zM9 13 22 2" />'),
+  warn: svgi('<path d="M12 2 1 21h22zm-1 7h2v6h-2zm0 8h2v2h-2z" fill-rule="evenodd"/>'),
+  search: svgi('<circle cx="10.500" cy="10.500" r="6.500" fill="none" stroke="currentColor" stroke-width="2.400"/><path d="m15.500 15.500 5 5" stroke="currentColor" stroke-width="2.400" stroke-linecap="round"/>'),
+  cal: svgi('<path d="M7 2h2v2h6V2h2v2h4v18H3V4h4zM5 9v11h14V9zm2 2h3v3H7z" fill-rule="evenodd"/>'),
+  save: svgi('<path d="M4 3h13l4 4v14H3V3zm3 2v5h9V5zm5 8a3.200 3.200 0 1 0 0 6.400 3.200 3.200 0 0 0 0-6.400z" fill-rule="evenodd"/>'),
+  star: svgi('<path d="m12 2 3 6.500 7 .8-5.200 4.800 1.400 7-6.200-3.600-6.200 3.600 1.400-7L2 9.300l7-.8z"/>'),
+  bulb: svgi('<path d="M12 2a7 7 0 0 0-4 12.700V17h8v-2.300A7 7 0 0 0 12 2zM9 19h6v1.500L13.500 22h-3L9 20.500z"/>'),
+  solar: svgi('<path d="M5 9h14l2 9H3zm3.500 1.500-.8 2.500h3v-2.500zm4 0V13h3.200l-.8-2.500zM7 14.500 6.200 17h4.500v-2.500zm5.500 0V17h5l-.9-2.500zM11 18h2v3h3v1H8v-1h3zM12 2h1v4h-1zM6.500 3.500l.8-.6 2.2 3-.8.6zm11 0-.8-.6-2.200 3 .8.6z"/>')
+};
+const ADMIN_NAV = [['dashboard', AI.home, 'Dashboard'], ['active', AI.active, 'View Active Activity'], ['manage', AI.doc, 'Manage Reports'],
+  ['verify', AI.shield, 'Verifications'], ['realtime', AI.monitor, 'View Realtime Status'], ['analysis', AI.chart, 'View Analysis']];
+function toggleSide() { $('app').classList.toggle('collapsed'); setTimeout(() => activeMap && activeMap.invalidateSize(), 250); }
+
+const ahead = (icon, t, s, extra = '') => `<div class="ahead"><span class="ahead-ico">${icon}</span><div class="ahead-text"><h1>${t}</h1><p>${s}</p></div>${extra}</div>`;
+const apanel = (cls, body) => `<div class="apanel ${cls}">${body}</div>`;
+const box = (title, body, icon = '', extra = '', cls = '') => `<section class="abox ${cls}"><div class="abox-head">${icon ? `<span class="abox-ico">${icon}</span>` : ''}<h3>${title}</h3>${extra}</div>${body}</section>`;
+
+const UTIL = ['Water', 'Electricity'];
+const openIn = (c, b) => reports.filter(r => r.category === c && r.barangay === b && r.status !== 'Restored').length;
+const pctB = (c, b) => Math.max(0, 100 - openIn(c, b) * 25);               // estimate from open reports
+const avgPct = c => (barangays.reduce((t, b) => t + pctB(c, b), 0) / barangays.length).toFixed(1);
+const lvl = p => p >= 100 ? 'g' : p >= 75 ? 'a' : 'r';
+const supplyState = p => p >= 90 ? ['g', 'Active'] : p >= 60 ? ['a', 'Partial'] : ['r', 'Outage'];
+const catLabel = c => c === 'Water' ? 'Water Outage' : c;
+const catIcon = c => `<span class="ci ${c === 'Water' ? 'w' : c === 'Electricity' ? 'el' : 's'}">${c === 'Water' ? AI.water : c === 'Electricity' ? AI.elec : AI.warn}</span>`;
+const lastTime = r => (r.status === 'Restored' && Array.isArray(r.history) && r.history.length) ? r.history[r.history.length - 1].t : r.created_at;
+const eventText = r => r.status === 'Restored' ? (r.category === 'Water' ? 'Water restored' : r.category === 'Electricity' ? 'Power restored' : 'Resolved')
+  : (r.category === 'Water' ? 'Water outage' : r.category === 'Electricity' ? 'Power outage' : r.category) + (r.status === 'In Progress' ? ' being fixed' : ' reported');
+const evDot = r => r.status === 'Restored' ? 'g' : r.status === 'In Progress' || r.status === 'Queued' ? 'a' : 'r';
+const eventList = n => reports.slice(0, n).map(r => `<div class="ev"><i class="sd ${evDot(r)}"></i><div><b>${e(r.barangay)} – ${e(eventText(r))}</b><small>${timeAgo(lastTime(r))}</small></div></div>`).join('') || '<div class="empty">No events yet.</div>';
+const supplyMini = () => UTIL.map(c => { const p = avgPct(c), s = supplyState(p); return `<div class="mini ${c === 'Water' ? 'w' : 'el'}"><span>${c === 'Water' ? AI.water : AI.elec}</span><b>${p}%</b><em class="tag ${s[0]}">${s[1]}</em></div>`; }).join('');
+
+/* barangay status map: one pin per barangay, coloured by how many reports are open */
+let pinLayer = null, pinRun = 0;
+async function drawStatusMap(id) {
+  const m = mountMap(id, TERNATE, 13); if (!m) return;
+  pinLayer = L.layerGroup().addTo(m);
+  await drawPins(m);
+}
+async function drawPins(m) {
+  if (!m || !pinLayer) return;
+  const run = ++pinRun, layer = pinLayer, pts = [];
+  layer.clearLayers();
+  const open = reports.filter(r => r.status !== 'Restored');
+  const add = (c, level, html) => {
+    L.marker(c, { icon: L.divIcon({ className: 'bpin ' + level, html: AI.pin, iconSize: [34, 34], iconAnchor: [17, 32], popupAnchor: [0, -30] }) }).addTo(layer).bindPopup(html);
+    pts.push(c);
+  };
+  for (const r of open.filter(x => !barangays.includes(x.barangay) && x.lat != null))
+    add([Number(r.lat), Number(r.lng)], 'r', `<b>${e(r.category)}</b><br>${e(r.report_code)}`);
+  for (const b of barangays) {
+    const here = open.filter(r => r.barangay === b), cached = !!geoCache[b];
+    let c = await geoBarangay(b);
+    if (run !== pinRun || activeMap !== m) return;
+    if (c === TERNATE) { const p = here.find(r => r.lat != null); c = p ? [Number(p.lat), Number(p.lng)] : null; }
+    if (c) add(c, here.length === 0 ? 'g' : here.length === 1 ? 'a' : 'r', `<b>${e(b)}</b><br>${here.length ? here.map(r => `${e(r.category)} · ${e(r.report_code)}`).join('<br>') : 'Normal'}`);
+    if (!cached) await new Promise(ok => setTimeout(ok, 1100));          // be gentle with the free map lookup
+    if (run !== pinRun || activeMap !== m) return;
+  }
+  if (pts.length > 1) m.fitBounds(pts, { padding: [35, 35], maxZoom: 15 });
+}
+const legend = '<div class="mlegend"><span><i class="sd g"></i>Normal</span><span><i class="sd a"></i>Partial Outage</span><span><i class="sd r"></i>Major Outage</span></div>';
+
+function adminDashboard() {
+  const n = s => reports.filter(r => s.includes(r.status)).length;
+  const act = reports.filter(r => r.status !== 'Restored');
+  const stat = (cls, ic, l, v) => `<div class="stat"><span class="stat-ico ${cls}">${ic}</span><div><small>${l}</small><b>${v}</b></div></div>`;
+  $('main').innerHTML = apanel('', ahead(AI.home, 'Dashboard', 'Overview of all utility reports.') +
+    `<div class="grid four">${stat('', AI.doc, 'Total Reports', reports.length)}${stat('amber', AI.hour, 'Pending / On Hold', n(['Received', 'Queued']))}
+      ${stat('', AI.crew, 'In Progress', n(['In Progress']))}${stat('green', AI.ok, 'Restored', n(['Restored']))}</div>
+    <div class="grid dash mt">
+      ${box('Active Reports', `<div class="tasks">${act.length ? act.map(r => `<button class="arow" onclick="viewFromDash('${r.id}')">${catIcon(r.category)}<span><b>${e(r.barangay)}</b><small>${e(r.report_code)} · ${e(r.landmark)}</small></span><em class="pill ${stCls(r)}">${e(admSt(r))}</em></button>`).join('') : '<div class="empty">No active reports.</div>'}</div>`, AI.doc)}
+      ${box('Recent Events', eventList(6), AI.clock)}
+    </div>`);
+}
+function viewFromDash(id) { selectedManage = id; page = 'manage'; manageView = 'detail'; clearInterval(refreshTimer); render(); }
+
+function activePage() {
+  if (!isAdmin()) return openApp('dashboard');
+  const supply = (c, l) => { const p = avgPct(c), s = supplyState(p); return `<div class="supply ${c === 'Water' ? 'w' : 'el'}"><span class="supply-ico">${c === 'Water' ? AI.water : AI.elec}</span>
+    <div><h3>${l}<br>Overall Status</h3><div class="supply-val"><b>${p}%</b><em class="tag ${s[0]}">${s[1]}</em></div></div></div>`; };
+  $('main').innerHTML = apanel('', ahead(AI.home, 'View Active Water and Electricity Activity', 'Current situation across all barangays.') +
+    `<div class="grid two">${supply('Water', 'Water Supply')}${supply('Electricity', 'Electricity Supply')}</div>
+    <div class="grid act mt">
+      <div><div class="sub-title"><span>${AI.pin}</span>Barangay Status</div>
+        <div class="atable table-wrap"><table><thead><tr><th>Barangay</th><th>Water Status</th><th>Electricity Status</th></tr></thead><tbody>
+        ${barangays.map(b => `<tr><td>${e(b)}</td>${UTIL.map(c => { const p = pctB(c, b); return `<td><i class="sd ${lvl(p)}"></i>${p}%</td>`; }).join('')}</tr>`).join('')}
+        </tbody></table></div></div>
+      <div class="mapwrap"><div id="statusMap" class="mapbox big"></div><span class="livechip"><i class="sd g"></i>Live Map</span>${legend}</div>
+    </div><p class="footer-note">Percentages are estimates: each open report lowers that barangay's utility by 25%.</p>`);
+  drawStatusMap('statusMap');
+}
+
+function setManageFilter(f) { manageFilter = f; managePg = 1; managePage(); }
+function setManageSearch(v) { manageSearch = v; managePg = 1; managePage(); const i = $('mSearch'); i.focus(); i.setSelectionRange(v.length, v.length); }
+function setManageDate(v) { manageDate = v; managePg = 1; managePage(); }
+function gotoPg(n) { managePg = n; managePage(); }
+function selectManage(id) { selectedManage = id; manageView = 'detail'; managePage(); }
+function backToList() { manageView = 'list'; managePage(); }
+
+function managePage() {
+  if (!isAdmin()) return openApp('dashboard');
+  if (manageView === 'detail') return manageDetail();
+  killMap();
+  const tabs = [['All', AI.doc, 'All Reports'], ['High', AI.warn, 'High Priority'], ['Medium', AI.warn, 'Medium Priority'], ['Low', AI.ok, 'Low Priority']];
+  const q = manageSearch.toLowerCase();
+  const list = reports.filter(r => (manageFilter === 'All' || r.priority === manageFilter)
+    && (!manageDate || new Date(r.created_at).toLocaleDateString('en-CA') === manageDate)
+    && (!q || [r.report_code, r.category, r.barangay, r.landmark, r.user_name].join(' ').toLowerCase().includes(q)));
+  const pages = Math.max(1, Math.ceil(list.length / PER_PAGE));
+  managePg = Math.min(managePg, pages);
+  const rows = list.slice((managePg - 1) * PER_PAGE, managePg * PER_PAGE);
+  const from = list.length ? (managePg - 1) * PER_PAGE + 1 : 0;
+  const first = Math.max(1, Math.min(managePg - 2, pages - 4));
+  const nums = Array.from({ length: Math.min(5, pages) }, (_, i) => first + i);
+  $('main').innerHTML = apanel('', ahead(AI.doc, 'Manage Reports', 'Review and update utility reports from users.') +
+    `<div class="mtools">${tabs.map(([k, ic, l]) => `<button class="ftab ${k.toLowerCase()} ${manageFilter === k ? 'on' : ''}" onclick="setManageFilter('${k}')"><span>${ic}</span>${l}</button>`).join('')}
+      <label class="afield search"><span>${AI.search}</span><input type="text" id="mSearch" placeholder="Search reports..." value="${e(manageSearch)}" oninput="setManageSearch(this.value)"></label>
+      <label class="afield date"><span>${AI.cal}</span><em>Filter by Date</em><input type="date" value="${e(manageDate)}" onchange="setManageDate(this.value)"></label></div>
+    <div class="atable table-wrap"><table class="wide"><thead><tr><th>Report ID</th><th>Category</th><th>Location</th><th>Barangay</th><th>Priority</th><th>Duration</th><th>Status</th><th>Actions</th></tr></thead><tbody>
+      ${rows.map(r => `<tr><td>#${e(r.report_code)}</td><td>${catIcon(r.category)}${e(catLabel(r.category))}</td><td>${e(r.landmark)}</td><td>${e(r.barangay)}</td>
+        <td><span class="pill ${prCls(r.priority)}">${e(r.priority)}</span></td><td>${e(r.duration_hours)} ${Number(r.duration_hours) === 1 ? 'hr' : 'hrs'}</td>
+        <td><span class="pill ${stCls(r)}">${e(admSt(r))}</span></td>
+        <td><button class="viewbtn" onclick="selectManage('${r.id}')">View</button></td></tr>`).join('') || '<tr><td colspan="8" class="empty">No reports found.</td></tr>'}
+    </tbody></table></div>
+    <div class="pager"><span>Showing ${from}–${list.length ? from + rows.length - 1 : 0} of ${list.length} reports</span>
+      <div class="actions"><button class="pg" ${managePg <= 1 ? 'disabled' : ''} onclick="gotoPg(${managePg - 1})">‹</button>
+      ${nums.map(n => `<button class="pg ${n === managePg ? 'on' : ''}" onclick="gotoPg(${n})">${n}</button>`).join('')}
+      <button class="pg" ${managePg >= pages ? 'disabled' : ''} onclick="gotoPg(${managePg + 1})">›</button></div></div>`);
+}
+
+function manageDetail() {
+  const r = reports.find(x => x.id === selectedManage);
+  if (!r) { manageView = 'list'; return managePage(); }
+  const hist = [{ t: r.created_at, text: 'Report submitted by user' }, ...(Array.isArray(r.history) ? r.history : [])];
+  const opt = (arr, val) => arr.map(([v, l]) => `<option value="${v}" ${val === v ? 'selected' : ''}>${l}</option>`).join('');
+  const row = (k, v) => `<span>${k}</span><i>:</i><b>${v}</b>`;
+  const dt = d => new Date(d).toLocaleString('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' });
+  $('main').innerHTML = apanel('', `<button class="backbtn" onclick="backToList()">← Back to Reports</button>
+    <div class="detail">
+      ${box('Report Details', `<div class="kv">
+        ${row('Report ID', '#' + e(r.report_code))}${row('Category', catIcon(r.category) + e(catLabel(r.category)))}
+        ${row('Location', e(r.landmark) + ', ' + e(r.barangay))}${row('Priority', `<span class="pill ${prCls(r.priority)}">${e(r.priority)}</span>`)}
+        ${row('Duration', e(r.duration_hours) + ' hours')}${row('Submitted At', dt(r.created_at))}${row('Reporter', e(r.user_name))}
+        ${row('Status', `<span class="pill ${stCls(r)}">${e(admSt(r))}</span>`)}${row('Description', e(r.details || 'No description'))}</div>`, catIcon(r.category), '', 'd-info')}
+      ${box('Location Map', '<div id="detailMap" class="mapbox big"></div>', AI.pin, '', 'd-map')}
+      ${box('Update Report Status', `<div class="uline"><label for="dEta">Estimated Restoration:</label><input id="dEta" type="number" min="0" step="0.5" value="${r.eta_hours ?? ''}"><select id="dUnit"><option>Hours</option><option>Days</option></select></div>
+        <div class="uline two-col"><label for="dStatus">Current Status:</label><select id="dStatus">${opt([['Received', 'Pending'], ['Queued', 'On Hold'], ['In Progress', 'In Progress'], ['Restored', doneWord(r)]], r.status)}</select></div>
+        <div class="uline two-col"><label for="dPri">Priority:</label><select id="dPri">${opt(['Unassigned', 'High', 'Medium', 'Low'].map(x => [x, x]), r.priority)}</select></div>
+        <label class="ulabel" for="dNotes">Admin Notes:</label><textarea id="dNotes" rows="4" placeholder="Notes for the team...">${e(r.admin_notes || '')}</textarea>
+        <button class="savebtn" onclick="saveDetail('${r.id}')">${AI.save} Save Changes</button>
+        <div class="infonote"><span>i</span>This report will be updated automatically once the restoration is completed.</div>`, AI.clock, '', 'd-update')}
+      ${box('Report History', `<div class="timeline">${hist.map(h => `<div class="hist"><b>${dt(h.t)}</b> — ${e(h.text)}</div>`).join('')}</div>`, AI.clock, '', 'd-hist')}
+    </div>`);
+  coordsFor(r).then(c => { if (selectedManage !== r.id || manageView !== 'detail' || page !== 'manage') return; const mp = mountMap('detailMap', c, 16); if (!mp) return;
+    L.marker(c, { icon: L.divIcon({ className: 'bpin b', html: AI.pin, iconSize: [40, 40], iconAnchor: [20, 38], popupAnchor: [0, -36] }) }).addTo(mp).bindPopup(`<b>${e(r.barangay)}</b><br>${e(r.landmark)}`).openPopup(); });
 }
 
 /* ===== REAL MAPS (Leaflet + OpenStreetMap) ===== */
@@ -607,19 +905,6 @@ async function geoBarangay(b) {
 }
 async function coordsFor(r) { return (r.lat != null && r.lng != null) ? [Number(r.lat), Number(r.lng)] : geoBarangay(r.barangay); }
 
-async function drawLiveMap() {
-  const m = mountMap('liveMap', TERNATE, 13); if (!m) return;
-  const pts = [];
-  for (const r of reports.filter(x => x.status !== 'Restored')) {
-    let c = await coordsFor(r); if (activeMap !== m) return;
-    if (r.lat == null) c = [c[0] + ((r.id.charCodeAt(0) % 7) - 3) * 0.0004, c[1] + ((r.id.charCodeAt(1) % 7) - 3) * 0.0004];
-    L.circleMarker(c, { radius: 10, color: catColor(r.category), fillColor: catColor(r.category), fillOpacity: .7 }).addTo(m)
-      .bindPopup(`<b>${e(r.category)}</b><br>${e(r.report_code)}<br>${e(r.barangay)} · ${e(r.landmark)}`);
-    pts.push(c);
-  }
-  if (pts.length > 1) m.fitBounds(pts, { padding: [30, 30], maxZoom: 16 }); else if (pts.length === 1) m.setView(pts[0], 15);
-}
-
 function pinMyLocation() {
   if (!navigator.geolocation) return alert('Location is not supported on this device.');
   navigator.geolocation.getCurrentPosition(p => {
@@ -639,25 +924,31 @@ function verificationPage() {
   }
   files = { selfie: null, validId: null }; selfieDesc = null; verifyChecks = {};
   verifyCoords = (v.lat != null && v.lng != null) ? [v.lat, v.lng] : null;
-  $('main').innerHTML = `<div class="verify-head"><div class="shield">🛡</div><h1>Account Verification</h1>
-    <p>To fully access the system, please complete your verification.</p></div>
-    ${v.status === 'rejected' ? `<div class="notice error" style="text-align:center">Your last verification was rejected: ${e(v.review_note || 'please try again')}</div>` : ''}
-    ${current.verified ? '<div class="notice ok" style="text-align:center">Your account is verified. You can submit reports.</div>' : ''}
+  $('main').innerHTML = `<div class="vwrap">
+    <div class="vhead"><div class="vshield">${VI.shield}</div><div><h1>Account Verification</h1>
+      <p>To fully access the system, please complete your verification.</p></div></div>
+    ${v.status === 'rejected' ? `<div class="notice error">Your last verification was rejected: ${e(v.review_note || 'please try again')}</div>` : ''}
+    ${current.verified ? '<div class="notice ok">Your account is verified. You can submit reports.</div>' : ''}
     <div class="grid four verify-grid">
-      <div class="card vcard"><h3>Location</h3><div id="verifyMap" class="mapbox big" style="height:150px"></div>
-        <input id="verifyLocation" value="${e(v.location || '')}" placeholder="Detect, or tap the map">
-        <button type="button" class="secondary" onclick="detectLocation()">📍 Detect Location</button></div>
-      <div class="card vcard"><h3>Selfie (live check)</h3><div class="photo"><img id="selfiePrev" alt=""><span>🙂</span></div>
+      <div class="card vcard"><span class="vico">${VI.pin}</span><h3>Location</h3>
+        <div id="verifyMap" class="mapbox big"></div>
+        <p id="locStatus" class="loc-ok hidden">✓ Location Detected</p>
+        <input id="verifyLocation" readonly value="${e(v.location || '')}" placeholder="Detect, or tap the map">
+        <button type="button" class="secondary" onclick="detectLocation()">Detect Location</button></div>
+      <div class="card vcard"><span class="vico">${VI.cam}</span><h3>Selfie</h3>
+        <div class="photo"><img id="selfiePrev" alt=""><span>${VI.person}</span></div>
         <p id="selfieResult" class="small muted">You will be asked to turn your head.</p>
-        <button type="button" id="selfieBtn" class="secondary" onclick="openCamera('selfie')">📷 Start Face Check</button></div>
-      <div class="card vcard"><h3>Valid ID</h3><div class="photo"><img id="idPrev" alt=""><span>🪪</span></div>
+        <button type="button" id="selfieBtn" class="secondary" onclick="openCamera('selfie')">Start Face Check</button></div>
+      <div class="card vcard"><span class="vico">${VI.id}</span><h3>Valid ID</h3>
+        <div class="photo"><img id="idPrev" alt=""><span>${VI.card}</span></div>
         <p id="idResult" class="small muted">Do the selfie first. Your ID photo must match your face.</p>
-        <button type="button" id="idBtn" class="secondary" onclick="openCamera('id')">📷 Scan ID</button></div>
-      <div class="card vcard"><h3>Terms &amp; Conditions</h3><p class="muted small">Please read and accept before submitting.</p>
-        <label class="checkline"><input type="checkbox" id="termsCheck"> I agree to the Terms and Conditions</label>
+        <button type="button" id="idBtn" class="secondary" onclick="openCamera('id')">Scan ID</button></div>
+      <div class="card vcard"><span class="vico">${VI.doc}</span><h3>Terms &amp; Conditions</h3>
+        <label class="checkline terms-line"><input type="checkbox" id="termsCheck"><span>I agree to the <small>Terms and Conditions.</small></span></label>
         <button type="button" class="text-button" onclick="viewTerms()">View Terms</button></div>
     </div>
-    <div style="text-align:center;margin-top:20px"><button id="verifyBtn" class="primary" style="padding:14px 60px" onclick="submitVerification()">Submit for Review</button></div>`;
+    <div class="vsubmit"><button id="verifyBtn" class="primary" onclick="submitVerification()">Submit Verification</button></div>
+  </div>`;
   const m = mountMap('verifyMap', verifyCoords || TERNATE, verifyCoords ? 16 : 13);
   if (m) { if (verifyCoords) setVerifyPoint(verifyCoords); m.on('click', ev => setVerifyPoint([ev.latlng.lat, ev.latlng.lng])); }
 }
@@ -675,6 +966,7 @@ function setVerifyPoint(c) {
     verifyMarker.on('dragend', () => setVerifyPoint([verifyMarker.getLatLng().lat, verifyMarker.getLatLng().lng]));
   }
   $('verifyLocation').value = `${c[0].toFixed(5)}, ${c[1].toFixed(5)}`;
+  if ($('locStatus')) $('locStatus').classList.remove('hidden');
 }
 function detectLocation() {
   if (!navigator.geolocation) return alert('Location is not supported on this device.');
@@ -760,7 +1052,7 @@ async function runLiveness(v) {
     files.validId = null; delete verifyChecks.face_match;
     $('selfiePrev').src = URL.createObjectURL(files.selfie);
     $('selfieResult').textContent = '✓ Live person check passed.';
-    $('selfieBtn').textContent = '📷 Retake';
+    $('selfieBtn').textContent = 'Retake';
     $('idPrev').removeAttribute('src'); $('idResult').textContent = 'Now scan your ID. Your face must match.';
     closeModal(); return;
   }
@@ -782,7 +1074,7 @@ async function snapId() {
   verifyChecks.face_match = { passed: true, distance: Number(dist.toFixed(3)), at: new Date().toISOString() };
   $('idPrev').src = URL.createObjectURL(files.validId);
   $('idResult').textContent = `✓ Face on the ID matches your selfie (score ${dist.toFixed(2)}).`;
-  $('idBtn').textContent = '📷 Retake';
+  $('idBtn').textContent = 'Scan Again';
   closeModal();
 }
 
@@ -823,10 +1115,10 @@ function bootSupabase() {
       await supabaseClient.auth.signOut(); return showAuth('login');
     }
     if (user) loadUserAndOpen(user).catch(err => { console.error(err); showAuth('login'); msg(err.message); });
-    else showAuth('create');
+    else showAuth('login');
   });
   supabaseClient.auth.onAuthStateChange(ev => {
-    if (ev === 'SIGNED_OUT') { current = null; reports = []; showAuth('login'); }
+    if (ev === 'SIGNED_OUT') { stopNotifs(); current = null; reports = []; showAuth('login'); }
   });
 }
 document.addEventListener('DOMContentLoaded', bootSupabase);
