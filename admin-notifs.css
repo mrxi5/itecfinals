@@ -1,0 +1,38 @@
+/* Admin notification panel: dark neon look to match the admin pages. Load AFTER styles.css and the other css. */
+.app.admin .notif-panel {
+  --n-ink: #eef3ff; --n-sub: #a9bdf5;
+  background: linear-gradient(160deg, #0f2a8f 0%, #08164f 55%, #050e34 100%);
+  border: 1px solid rgba(90,140,255,.55);
+  box-shadow: 0 0 0 1px rgba(47,109,255,.25), 0 0 28px rgba(47,109,255,.45), 0 22px 55px rgba(0,5,40,.7);
+  font-family: 'Poppins','DM Sans',sans-serif;
+  backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+}
+.app.admin .notif-panel::before { background: #0f2a8f; border-left: 1px solid rgba(90,140,255,.55); border-top: 1px solid rgba(90,140,255,.55); }
+
+.app.admin .nhead { border-bottom: 1px solid rgba(90,140,255,.3); }
+.app.admin .nhead-ico { color: #6fa0ff; filter: drop-shadow(0 0 8px rgba(80,140,255,.9)); }
+.app.admin .nhead h3 { color: #fff; text-shadow: 0 0 14px rgba(80,140,255,.6); }
+.app.admin .nmark { background: rgba(47,109,255,.25); color: #bcd1ff; border: 1px solid rgba(110,160,255,.5); transition: background .2s, box-shadow .2s; }
+.app.admin .nmark:hover { background: rgba(47,109,255,.5); box-shadow: 0 0 14px rgba(80,140,255,.6); }
+
+.app.admin .nitem { color: #eef3ff; border: 1px solid transparent; transition: background .2s, border-color .2s, transform .2s, box-shadow .2s; }
+.app.admin .nitem:hover { filter: none; transform: translateX(-2px); background: rgba(47,109,255,.16); border-color: rgba(110,160,255,.45); }
+.app.admin .nitem.unread,
+.app.admin .nitem.alert.unread { background: linear-gradient(120deg, rgba(47,109,255,.28), rgba(18,45,140,.35)); border-color: rgba(110,160,255,.45); box-shadow: inset 0 0 18px rgba(47,109,255,.2); }
+.app.admin .nitem.unread .ndot,
+.app.admin .nitem.alert.unread .ndot { background: #ff4d63; box-shadow: 0 0 10px 2px rgba(255,77,99,.8); }
+.app.admin .nitem .nbody b { color: #fff; }
+
+.app.admin .nitem.alert .nico { background: rgba(255,77,99,.18); color: #ff7a8a; box-shadow: 0 0 14px rgba(255,77,99,.45); }
+.app.admin .nitem.alert .ntag { background: rgba(255,77,99,.2); color: #ff9aa6; border: 1px solid rgba(255,77,99,.5); }
+
+.app.admin .nempty { color: #a9bdf5; }
+.app.admin .nall { background: rgba(47,109,255,.2); border: 1px solid rgba(110,160,255,.5); color: #cfe0ff; transition: background .2s, box-shadow .2s; }
+.app.admin .nall:hover { background: rgba(47,109,255,.45); box-shadow: 0 0 16px rgba(80,140,255,.55); }
+
+.app.admin .nlist { scrollbar-width: thin; scrollbar-color: #3a63e0 transparent; }
+.app.admin .nlist::-webkit-scrollbar { width: 6px; }
+.app.admin .nlist::-webkit-scrollbar-thumb { background: #3a63e0; border-radius: 6px; }
+
+/* bell badge glow on the admin bar */
+.app.admin .bell i { box-shadow: 0 0 10px rgba(238,36,73,.8); }

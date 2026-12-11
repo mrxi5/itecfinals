@@ -1,0 +1,55 @@
+/* Quick actions card: extra content (user dashboard) */
+@keyframes qaIn   { from { opacity: 0; transform: translateY(10px) } to { opacity: 1; transform: none } }
+@keyframes qaPing { 0% { box-shadow: 0 0 0 0 rgba(238,36,73,.55) } 100% { box-shadow: 0 0 0 10px rgba(238,36,73,0) } }
+@keyframes qaBob  { 0%,100% { transform: translateY(0) } 50% { transform: translateY(-4px) } }
+@keyframes qaRing { 0%,100% { transform: rotate(0) } 10%,30% { transform: rotate(-14deg) } 20%,40% { transform: rotate(14deg) } 50% { transform: rotate(0) } }
+@keyframes qaFlow { 0% { background-position: 0% 50% } 100% { background-position: 200% 50% } }
+
+.qa-tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 4px; }
+.qa-tile { position: relative; overflow: hidden; text-align: left; display: flex; flex-direction: column; gap: 4px; padding: 18px 16px; border-radius: 16px; color: #fff;
+  transition: transform .25s cubic-bezier(.2,.8,.2,1), box-shadow .3s; }
+.qa-tile.water { background: linear-gradient(120deg, #1f6bff, #25b7ff, #1f6bff); background-size: 200% 100%; box-shadow: 0 10px 24px rgba(31,107,255,.35); }
+.qa-tile.elec  { background: linear-gradient(120deg, #f59e0b, #ffcf3f, #f59e0b); background-size: 200% 100%; box-shadow: 0 10px 24px rgba(245,158,11,.35); color: #3a2600; }
+.qa-tile { animation: qaFlow 6s linear infinite; }
+.qa-tile:hover { transform: translateY(-5px) scale(1.02); }
+.qa-tile:active { transform: scale(.97); }
+.qa-tile b { font-size: 14px; }
+.qa-tile small { font-size: 11px; opacity: .85; }
+.qa-ico { font-size: 28px; animation: qaBob 2.6s ease-in-out infinite; width: fit-content; }
+.qa-tile.elec .qa-ico { animation-name: qaRing; animation-duration: 3.4s; }
+
+.qa-block { margin-top: 16px; padding: 14px 16px; border-radius: 14px; background: rgba(255,255,255,.6); border: 1px solid rgba(70,90,210,.18); animation: qaIn .5s both; }
+.qa-title { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; font-size: 14px; font-weight: 700; color: #1f2490; margin-bottom: 10px; }
+.qa-title small { font-size: 11px; font-weight: 600; color: #5b68ad; }
+.qa-sub { font-size: 12px; color: #5b68ad; margin-top: 10px; line-height: 1.5; }
+
+.qa-track { position: relative; display: flex; justify-content: space-between; margin: 6px 6px 0; }
+.qa-track::before { content: ""; position: absolute; left: 16%; right: 16%; top: 9px; height: 3px; border-radius: 3px; background: #cdd5f6; }
+.qa-track::after { content: ""; position: absolute; left: 16%; top: 9px; height: 3px; border-radius: 3px; width: calc(var(--p) * .68); background: linear-gradient(90deg, #27309e, #4a63ee); transition: width .8s ease; }
+.qa-step { position: relative; z-index: 1; flex: 1; text-align: center; font-size: 11px; font-weight: 600; color: #6573b4; }
+.qa-step i { display: block; width: 20px; height: 20px; margin: 0 auto 6px; border-radius: 50%; background: #d3d9f3; border: 3px solid #d3d9f3; }
+.qa-step.done i { background: #27309e; border-color: #27309e; }
+.qa-step.now i { background: #fff; border-color: #27309e; animation: qaPing 1.8s ease-out infinite; box-shadow: 0 0 0 0 rgba(39,48,158,.5); }
+.qa-step.done, .qa-step.now { color: #1f2490; }
+
+.qa-alert { display: flex; gap: 12px; align-items: flex-start; padding: 8px 0; }
+.qa-alert + .qa-alert { border-top: 1px solid rgba(70,90,210,.15); }
+.qa-alert b { display: block; font-size: 13px; color: #1b2468; }
+.qa-alert small { display: block; font-size: 11px; color: #5b68ad; line-height: 1.45; margin-top: 2px; }
+.qa-pulse { flex: 0 0 10px; width: 10px; height: 10px; margin-top: 5px; border-radius: 50%; background: #ee2449; animation: qaPing 1.6s ease-out infinite; }
+
+.qa-tip { display: flex; gap: 14px; align-items: center; margin-top: 16px; padding: 14px 16px; border-radius: 14px; background: linear-gradient(120deg, rgba(39,48,158,.92), rgba(74,99,238,.9)); color: #fff; }
+.qa-tip.swap { animation: qaIn .5s both; }
+.qa-tip-ico { flex: 0 0 44px; height: 44px; border-radius: 12px; display: flex; align-items: center; justify-content: center; font-size: 24px; background: rgba(255,255,255,.18); }
+.qa-tip b { font-size: 13px; }
+.qa-tip p { font-size: 12px; line-height: 1.5; margin-top: 2px; color: #e6ebff; }
+
+.qa-sos { display: flex; gap: 14px; align-items: center; margin-top: 14px; padding: 14px 16px; border-radius: 14px; text-decoration: none;
+  background: #fff0f2; border: 1px solid #ffc4cc; color: #b3202f; transition: transform .2s, box-shadow .2s; }
+.qa-sos:hover { transform: translateY(-3px); box-shadow: 0 10px 22px rgba(238,36,73,.22); }
+.qa-sos > span { font-size: 24px; animation: qaRing 3s ease-in-out infinite; }
+.qa-sos b { display: block; font-size: 14px; }
+.qa-sos small { font-size: 11px; color: #c0505c; }
+
+@media (max-width: 560px) { .qa-tiles { grid-template-columns: 1fr; } }
+@media (prefers-reduced-motion: reduce) { .qa-tile, .qa-ico, .qa-step.now i, .qa-pulse, .qa-sos > span, .qa-block, .qa-tip { animation: none !important; } }

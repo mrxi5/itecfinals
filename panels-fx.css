@@ -1,0 +1,186 @@
+/* =====================================================================
+   WATT-CH  |  Animated panels  (load AFTER styles.css)
+   - Admin stat cards (Total / Pending / In Progress / Restored)
+   - User dashboard metric cards (My Reports / Active / Restored / Account)
+   - File a Report category buttons (Water / Electricity)
+   ===================================================================== */
+@property --ang { syntax: '<angle>'; inherits: false; initial-value: 0deg; }
+
+@keyframes fxSpin   { to { --ang: 360deg; } }
+@keyframes fxRise   { from { opacity: 0; transform: translateY(22px) scale(.96); } to { opacity: 1; transform: none; } }
+@keyframes fxFloat  { 0%,100% { transform: translateY(3px) } 50% { transform: translateY(-5px) } }
+@keyframes fxPulse  { 0%,100% { transform: scale(1) } 50% { transform: scale(1.14) } }
+@keyframes fxFlip   { 0%,55% { transform: rotate(0) } 75%,100% { transform: rotate(180deg) } }
+@keyframes fxBounce { 0%,100% { transform: translateY(0) } 50% { transform: translateY(-5px) } }
+@keyframes fxRipple { 0% { transform: scale(.55); opacity: .6 } 100% { transform: scale(2); opacity: 0 } }
+@keyframes fxShine  { 0% { transform: translateX(-140%) skewX(-18deg) } 40%,100% { transform: translateX(380%) skewX(-18deg) } }
+@keyframes fxZap    { 0%,100% { opacity: 1; filter: drop-shadow(0 0 4px currentColor) } 8% { opacity: .5 } 12% { opacity: 1 } 16% { opacity: .65 }
+                      20% { opacity: 1; filter: drop-shadow(0 0 14px currentColor) } }
+@keyframes fxDrop   { 0%,100% { transform: translateY(2px) scale(.96) } 50% { transform: translateY(-4px) scale(1.08) } }
+@keyframes fxFlow   { 0% { background-position: 0% 50% } 100% { background-position: 200% 50% } }
+@keyframes fxGlow   { 0%,100% { box-shadow: 0 8px 22px rgba(39,48,158,.30) } 50% { box-shadow: 0 10px 34px rgba(76,100,255,.62) } }
+@keyframes fxText   { to { background-position: 200% center } }
+
+/* ---------------------------------------------------------------------
+   1) ADMIN STAT CARDS
+   --------------------------------------------------------------------- */
+.app.admin .stat {
+  --acc: #46aaff;
+  position: relative;
+  transform-style: preserve-3d;
+  transform: perspective(800px) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg)) translateY(var(--ly, 0px));
+  transition: transform .25s ease, box-shadow .3s ease;
+  background-image:
+    radial-gradient(240px circle at var(--mx, 50%) var(--my, 50%), color-mix(in srgb, var(--acc) 30%, transparent), transparent 62%),
+    linear-gradient(160deg, rgba(18,45,140,.6), rgba(7,18,70,.8));
+  animation: fxRise .6s cubic-bezier(.2,.8,.2,1) both;
+  will-change: transform;
+}
+.app.admin .grid.four > .stat:nth-child(1) { --acc: #46aaff; animation-delay: .00s }
+.app.admin .grid.four > .stat:nth-child(2) { --acc: #ffbf1f; animation-delay: .08s }
+.app.admin .grid.four > .stat:nth-child(3) { --acc: #9a8bff; animation-delay: .16s }
+.app.admin .grid.four > .stat:nth-child(4) { --acc: #17d66a; animation-delay: .24s }
+
+/* spinning neon border */
+.app.admin .stat::before {
+  content: ""; position: absolute; inset: -1px; border-radius: 15px; padding: 1.5px; pointer-events: none;
+  background: conic-gradient(from var(--ang), transparent 0 62%, var(--acc) 82%, #fff 92%, transparent 100%);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor; mask-composite: exclude;
+  animation: fxSpin 4.5s linear infinite;
+}
+.app.admin .grid.four > .stat:nth-child(2)::before { animation-delay: -1.1s }
+.app.admin .grid.four > .stat:nth-child(3)::before { animation-delay: -2.2s }
+.app.admin .grid.four > .stat:nth-child(4)::before { animation-delay: -3.3s }
+
+.app.admin .stat:hover {
+  --ly: -6px;
+  box-shadow: 0 16px 38px color-mix(in srgb, var(--acc) 45%, transparent), inset 0 0 26px color-mix(in srgb, var(--acc) 22%, transparent);
+}
+.app.admin .stat .stat-ico { color: var(--acc); filter: drop-shadow(0 0 9px var(--acc)); position: relative; justify-content: center; transform: translateZ(30px); }
+.app.admin .stat b { font-variant-numeric: tabular-nums; text-shadow: 0 0 16px color-mix(in srgb, var(--acc) 60%, transparent); transform: translateZ(20px); }
+
+/* icon motion (dashboard only: the Realtime page has its own) */
+.app.admin .grid.four:not(.rt-stats) > .stat:nth-child(1) .stat-ico svg { animation: fxFloat 3s ease-in-out infinite }
+.app.admin .grid.four:not(.rt-stats) > .stat:nth-child(2) .stat-ico svg { animation: fxFlip 5s ease-in-out infinite }
+.app.admin .grid.four:not(.rt-stats) > .stat:nth-child(3) .stat-ico svg { animation: fxBounce 2.6s ease-in-out infinite }
+.app.admin .grid.four:not(.rt-stats) > .stat:nth-child(4) .stat-ico svg { animation: fxPulse 2.6s ease-in-out infinite }
+.app.admin .grid.four:not(.rt-stats) > .stat .stat-ico::after {
+  content: ""; position: absolute; left: 50%; top: 50%; width: 1em; height: 1em; margin: -.5em 0 0 -.5em;
+  border-radius: 50%; border: 2px solid var(--acc); opacity: 0; animation: fxRipple 2.8s ease-out infinite; pointer-events: none;
+}
+.app.admin .grid.four:not(.rt-stats) > .stat:nth-child(2) .stat-ico::after { animation-delay: .5s }
+.app.admin .grid.four:not(.rt-stats) > .stat:nth-child(3) .stat-ico::after { animation-delay: 1s }
+.app.admin .grid.four:not(.rt-stats) > .stat:nth-child(4) .stat-ico::after { animation-delay: 1.5s }
+
+/* light sweep (dashboard only; Realtime stats already have one on ::after) */
+.app.admin .grid.four:not(.rt-stats) > .stat { overflow: hidden; }
+.app.admin .grid.four:not(.rt-stats) > .stat::after {
+  content: ""; position: absolute; top: 0; bottom: 0; left: 0; width: 35%; pointer-events: none;
+  background: linear-gradient(100deg, transparent, rgba(255,255,255,.16), transparent);
+  transform: translateX(-140%) skewX(-18deg); animation: fxShine 6s ease-in-out infinite;
+}
+.app.admin .grid.four:not(.rt-stats) > .stat:nth-child(2)::after { animation-delay: 1.3s }
+.app.admin .grid.four:not(.rt-stats) > .stat:nth-child(3)::after { animation-delay: 2.6s }
+.app.admin .grid.four:not(.rt-stats) > .stat:nth-child(4)::after { animation-delay: 3.9s }
+/* the border ring sits outside overflow:hidden, so draw it inside instead */
+.app.admin .grid.four:not(.rt-stats) > .stat::before { inset: 0; border-radius: 14px; }
+
+/* ---------------------------------------------------------------------
+   2) USER DASHBOARD METRIC CARDS
+   --------------------------------------------------------------------- */
+.app.user .grid.four:not(.verify-grid) > .card {
+  --acc: #4a63ee;
+  position: relative; overflow: hidden;
+  transform: perspective(900px) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg)) translateY(var(--ly, 0px));
+  transition: transform .25s ease, box-shadow .3s ease;
+  background-image: radial-gradient(260px circle at var(--mx, 50%) var(--my, 50%), color-mix(in srgb, var(--acc) 22%, transparent), transparent 65%);
+  animation: fxRise .6s cubic-bezier(.2,.8,.2,1) both;
+}
+.app.user .grid.four:not(.verify-grid) > .card:nth-child(1) { --acc: #4a63ee; animation-delay: .00s }
+.app.user .grid.four:not(.verify-grid) > .card:nth-child(2) { --acc: #f2a516; animation-delay: .08s }
+.app.user .grid.four:not(.verify-grid) > .card:nth-child(3) { --acc: #14b86a; animation-delay: .16s }
+.app.user .grid.four:not(.verify-grid) > .card:nth-child(4) { --acc: #8a4dff; animation-delay: .24s }
+
+.app.user .grid.four:not(.verify-grid) > .card::before {
+  content: ""; position: absolute; inset: 0; border-radius: inherit; padding: 2px; pointer-events: none;
+  background: conic-gradient(from var(--ang), transparent 0 60%, var(--acc) 82%, #fff 93%, transparent 100%);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor; mask-composite: exclude; animation: fxSpin 5s linear infinite;
+}
+.app.user .grid.four:not(.verify-grid) > .card:nth-child(2)::before { animation-delay: -1.2s }
+.app.user .grid.four:not(.verify-grid) > .card:nth-child(3)::before { animation-delay: -2.5s }
+.app.user .grid.four:not(.verify-grid) > .card:nth-child(4)::before { animation-delay: -3.7s }
+
+.app.user .grid.four:not(.verify-grid) > .card::after {
+  content: ""; position: absolute; top: 0; bottom: 0; left: 0; width: 35%; pointer-events: none;
+  background: linear-gradient(100deg, transparent, rgba(255,255,255,.75), transparent);
+  transform: translateX(-140%) skewX(-18deg); animation: fxShine 7s ease-in-out infinite;
+}
+.app.user .grid.four:not(.verify-grid) > .card:nth-child(2)::after { animation-delay: 1.5s }
+.app.user .grid.four:not(.verify-grid) > .card:nth-child(3)::after { animation-delay: 3s }
+.app.user .grid.four:not(.verify-grid) > .card:nth-child(4)::after { animation-delay: 4.5s }
+
+.app.user .grid.four:not(.verify-grid) > .card:hover {
+  --ly: -7px;
+  box-shadow: 0 18px 40px color-mix(in srgb, var(--acc) 38%, transparent);
+}
+.app.user .grid.four:not(.verify-grid) > .card .metric-label { color: var(--acc); letter-spacing: .03em; }
+.app.user .grid.four:not(.verify-grid) > .card .metric {
+  font-variant-numeric: tabular-nums;
+  background: linear-gradient(100deg, #1b2468 20%, var(--acc) 45%, #1b2468 70%);
+  background-size: 200% auto; -webkit-background-clip: text; background-clip: text;
+  -webkit-text-fill-color: transparent; color: transparent; animation: fxText 5s linear infinite;
+}
+/* little live dot next to the label */
+.app.user .grid.four:not(.verify-grid) > .card .metric-label::after {
+  content: ""; display: inline-block; width: 8px; height: 8px; margin-left: 8px; border-radius: 50%;
+  background: var(--acc); vertical-align: 1px; box-shadow: 0 0 0 0 var(--acc); animation: fxDot 2s ease-out infinite;
+}
+@keyframes fxDot { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--acc) 70%, transparent) } 100% { box-shadow: 0 0 0 10px transparent } }
+
+/* ---------------------------------------------------------------------
+   3) FILE A REPORT: Water / Electricity buttons
+   --------------------------------------------------------------------- */
+.app.user .fr-card .choice {
+  position: relative; overflow: hidden; isolation: isolate;
+  transition: transform .25s cubic-bezier(.2,.8,.2,1), box-shadow .3s ease, color .25s ease, border-color .25s ease;
+}
+.app.user .fr-card .choice:hover { transform: translateY(-5px) scale(1.015); box-shadow: 0 14px 30px rgba(39,48,158,.25); border-color: #27309e; }
+.app.user .fr-card .choice:active { transform: scale(.97); }
+
+/* shine sweep on hover */
+.fr-card .choice::after {
+  content: ""; position: absolute; top: 0; bottom: 0; left: 0; width: 40%; z-index: -1; pointer-events: none;
+  background: linear-gradient(100deg, transparent, rgba(255,255,255,.55), transparent);
+  transform: translateX(-140%) skewX(-18deg);
+}
+.fr-card .choice:hover::after { animation: fxShine 1.1s ease; }
+
+/* selected: flowing gradient + glow */
+.app.user .fr-card .choice.selected {
+  background: linear-gradient(110deg, #1f2a9a, #3b55f0, #6a3df0, #3b55f0, #1f2a9a);
+  background-size: 200% 100%; animation: fxFlow 4s linear infinite, fxGlow 2.6s ease-in-out infinite;
+}
+.fr-card .choice.selected::after { animation: fxShine 3.2s ease-in-out infinite; }
+
+/* icons */
+.fr-card .choice b { position: relative; transition: transform .3s; }
+.fr-card .choice:hover b { transform: scale(1.18) rotate(-6deg); }
+.fr-card .choice.selected b::before, .fr-card .choice.selected b::after {
+  content: ""; position: absolute; inset: -4px; border-radius: 50%; border: 2px solid rgba(255,255,255,.7);
+  opacity: 0; animation: fxRipple 2.2s ease-out infinite; pointer-events: none;
+}
+.fr-card .choice.selected b::after { animation-delay: 1.1s; }
+.fr-card .choice:nth-child(1).selected b svg { animation: fxDrop 2.4s ease-in-out infinite; }
+.fr-card .choice:nth-child(2).selected b svg { animation: fxZap 2.8s linear infinite; color: #ffe27a; }
+.fr-card .choice:nth-child(1):not(.selected) b svg { color: #1f9bff; }
+.fr-card .choice:nth-child(2):not(.selected) b svg { color: #f2a516; }
+
+@media (prefers-reduced-motion: reduce) {
+  .app.admin .stat, .app.admin .stat *, .app.admin .stat::before, .app.admin .stat::after,
+  .app.user .grid.four > .card, .app.user .grid.four > .card::before, .app.user .grid.four > .card::after,
+  .app.user .grid.four > .card .metric, .app.user .grid.four > .card .metric-label::after,
+  .fr-card .choice, .fr-card .choice *, .fr-card .choice::after { animation: none !important; transition: none !important; }
+  .app.user .grid.four > .card .metric { color: #1b2468; -webkit-text-fill-color: #1b2468; }
+}
