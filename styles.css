@@ -648,3 +648,64 @@ td select,td input{padding:7px;font-size:11px;max-width:130px}td .inline-input{w
   .app.admin .grid.four{grid-template-columns:repeat(2,minmax(0,1fr))}.stat{gap:10px;padding:12px}.stat-ico{font-size:28px}.supply{gap:16px;padding:16px}.supply-ico{font-size:46px}
   .afield.search{margin-left:0;max-width:none}.term-body{font-size:11px}.tl{gap:8px;flex-wrap:wrap}.tt,.tw{min-width:0}}
 .app.admin .ci.w{color:#29b6ff}.app.admin .ci.el{color:#fff}.app.admin .kv .ci{font-weight:400}
+
+/* task buttons: pressed once -> green and locked */
+.tpill:disabled{cursor:default;pointer-events:none}
+.app.admin .tpill.done,.app.admin .tpill.done:hover,.app.admin .tpill.done:disabled{background:#0f7a55;border-color:#2fe0a0;color:#eafff6;opacity:1}
+
+/* Priority Queue box */
+.pq-row{margin-bottom:12px}.pq-top{display:flex;justify-content:space-between;font-size:13px;margin-bottom:6px}
+.pq-top b.hi{color:#ff8a97}.pq-top b.md{color:#ffc766}.pq-top b.lo{color:#7fe3f7}
+.pq-bar{height:10px;border-radius:999px;background:rgba(255,255,255,.1);overflow:hidden}.pq-bar i{display:block;height:100%;border-radius:999px;transition:width .3s}
+.pq-bar i.hi{background:#ff5c6c}.pq-bar i.md{background:#ffb43a}.pq-bar i.lo{background:#38d0f0}
+.pq-next{margin:16px 0;padding:14px 16px;border-radius:14px;background:rgba(42,91,255,.22);border:1px solid #4778f0}
+.pq-next small{display:block;font-size:11px;font-weight:600;letter-spacing:.08em;color:#9db0ff;margin-bottom:8px}
+.pq-line{display:flex;align-items:center;gap:10px;flex-wrap:wrap;font-size:14px}.pq-next p{margin:6px 0 0;font-size:12px;color:#c9d5ff}
+.pq-go{margin-top:10px;padding:9px 18px;border-radius:999px;border:0;background:#2a5bff;color:#fff;font-size:13px;font-weight:600}
+.pq-go:hover{filter:brightness(1.12)}.pq-go.done,.pq-go:disabled{background:#0f7a55;color:#eafff6;cursor:default;pointer-events:none}
+.pq-h{margin:4px 0 8px;font-size:13px;font-weight:600}
+.pq-brgy{display:flex;justify-content:space-between;gap:10px;padding:10px 12px;margin-bottom:8px;border-radius:12px;background:rgba(255,255,255,.06);font-size:13px}
+
+/* ===== animated supply cards (View Active Activity) ===== */
+.supply{position:relative;overflow:hidden;animation:supplyIn .6s ease both}
+.supply.el{animation-delay:.12s}
+.supply::after{content:"";position:absolute;top:0;bottom:0;left:0;width:45%;pointer-events:none;background:linear-gradient(100deg,transparent,rgba(255,255,255,.12),transparent);transform:translateX(-130%);animation:supplySweep 6s ease-in-out 1s infinite}
+.supply.el::after{animation-delay:3.5s}
+.supply.w{animation-name:supplyIn,glowW;animation-duration:.6s,3.2s;animation-iteration-count:1,infinite;animation-timing-function:ease,ease-in-out}
+.supply.el{animation-name:supplyIn,glowE;animation-duration:.6s,3.2s;animation-iteration-count:1,infinite;animation-timing-function:ease,ease-in-out}
+.supply-ico{position:relative;align-items:center;justify-content:center}
+.supply-ico svg{position:relative;z-index:1}
+.supply.w .supply-ico svg{animation:dropFloat 3s ease-in-out infinite}
+.supply.el .supply-ico svg{animation:boltFlicker 3.4s linear infinite}
+.supply-ico::before,.supply-ico::after{content:"";position:absolute;left:50%;top:50%;width:1em;height:1em;margin:-.5em 0 0 -.5em;border-radius:50%;border:2px solid currentColor;opacity:0;pointer-events:none;animation:ripple 3s ease-out infinite}
+.supply-ico::after{animation-delay:1.5s}
+.supply.el .supply-ico::before,.supply.el .supply-ico::after{animation-duration:2.4s}
+.supply.el .supply-ico::after{animation-delay:1.2s}
+.supply-val .tag{animation:tagPulse 2.2s ease-in-out infinite}
+@keyframes supplyIn{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
+@keyframes supplySweep{0%{transform:translateX(-130%)}35%,100%{transform:translateX(330%)}}
+@keyframes glowW{0%,100%{box-shadow:0 0 16px rgba(47,109,255,.4)}50%{box-shadow:0 0 30px rgba(56,170,255,.75)}}
+@keyframes glowE{0%,100%{box-shadow:0 0 16px rgba(138,98,255,.4)}50%{box-shadow:0 0 30px rgba(160,120,255,.75)}}
+@keyframes dropFloat{0%,100%{transform:translateY(5px) scale(.97)}50%{transform:translateY(-6px) scale(1.04)}}
+@keyframes boltFlicker{0%,100%{opacity:1;transform:scale(1);filter:drop-shadow(0 0 4px #8f9bff)}8%{opacity:.55}12%{opacity:1}16%{opacity:.7}20%{opacity:1;transform:scale(1.08);filter:drop-shadow(0 0 16px #b8c0ff)}50%{transform:scale(1.03);filter:drop-shadow(0 0 10px #a9b3ff)}}
+@keyframes ripple{0%{transform:scale(.55);opacity:.55}100%{transform:scale(1.9);opacity:0}}
+@keyframes tagPulse{0%,100%{box-shadow:0 0 6px rgba(47,224,160,.35)}50%{box-shadow:0 0 16px rgba(47,224,160,.9)}}
+@media(prefers-reduced-motion:reduce){.supply,.supply::after,.supply-ico svg,.supply-ico::before,.supply-ico::after,.supply-val .tag{animation:none!important}}
+
+/* ===== animated counters (View Realtime Status > Story View) ===== */
+.rt-stats .stat{position:relative;overflow:hidden}
+.rt-stats .stat.intro{animation:supplyIn .55s ease both}
+.rt-stats .stat:nth-child(2).intro{animation-delay:.08s}.rt-stats .stat:nth-child(3).intro{animation-delay:.16s}.rt-stats .stat:nth-child(4).intro{animation-delay:.24s}
+.rt-stats .stat::after{content:"";position:absolute;top:0;bottom:0;left:0;width:45%;pointer-events:none;background:linear-gradient(100deg,transparent,rgba(255,255,255,.09),transparent);transform:translateX(-130%);animation:supplySweep 7s ease-in-out infinite}
+.rt-stats .stat:nth-child(2)::after{animation-delay:1.2s}.rt-stats .stat:nth-child(3)::after{animation-delay:2.4s}.rt-stats .stat:nth-child(4)::after{animation-delay:3.6s}
+.rt-stats .stat-ico{position:relative;justify-content:center}
+.rt-stats .stat-ico svg{position:relative;z-index:1}
+.rt-stats .stat:nth-child(1) .stat-ico svg{animation:dropFloat 3s ease-in-out infinite}
+.rt-stats .stat:nth-child(2) .stat-ico svg{animation:hourFlip 5s ease-in-out infinite}
+.rt-stats .stat:nth-child(3) .stat-ico svg{animation:checkPop 2.8s ease-in-out infinite}
+.rt-stats .stat:nth-child(4) .stat-ico svg{animation:crewBounce 2.6s ease-in-out infinite}
+.rt-stats .stat:nth-child(3) .stat-ico::after{content:"";position:absolute;left:50%;top:50%;width:1em;height:1em;margin:-.5em 0 0 -.5em;border-radius:50%;border:2px solid #2fe0a0;opacity:0;animation:ripple 2.8s ease-out infinite}
+@keyframes hourFlip{0%,55%{transform:rotate(0)}75%,100%{transform:rotate(180deg)}}
+@keyframes checkPop{0%,100%{transform:scale(1)}50%{transform:scale(1.12)}}
+@keyframes crewBounce{0%,100%{transform:translateY(0)}50%{transform:translateY(-4px)}}
+@media(prefers-reduced-motion:reduce){.rt-stats .stat,.rt-stats .stat::after,.rt-stats .stat-ico svg,.rt-stats .stat-ico::after{animation:none!important}}
