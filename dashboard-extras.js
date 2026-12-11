@@ -4,11 +4,11 @@
   'use strict';
 
   const TIPS = [
-    ['💧', 'Water outage?', 'Keep a few clean containers of water stored so you are never caught empty.'],
-    ['⚡', 'Power outage?', 'Unplug sensitive appliances so a surge when power returns does not damage them.'],
-    ['🔦', 'Be ready', 'Keep a flashlight and a charged power bank where you can find them in the dark.'],
-    ['🕯️', 'Stay safe', 'Never leave candles burning unattended during a blackout. Use flashlights instead.'],
-    ['📍', 'Faster fixes', 'Pin your exact location when filing a report so crews can find the problem sooner.']
+    ['water', 'Water outage?', 'Keep a few clean containers of water stored so you are never caught empty.'],
+    ['electricity', 'Power outage?', 'Unplug sensitive appliances so a surge when power returns does not damage them.'],
+    ['', 'Be ready', 'Keep a flashlight and a charged power bank where you can find them in the dark.'],
+    ['', 'Stay safe', 'Never leave candles burning unattended during a blackout. Use flashlights instead.'],
+    ['pin', 'Faster fixes', 'Pin your exact location when filing a report so crews can find the problem sooner.']
   ];
   let tipTimer = null;
 
@@ -34,7 +34,7 @@
 
     const alertBox = `<div class="qa-block"><div class="qa-title">Community alerts</div>${alerts.length
       ? alerts.map(a => `<div class="qa-alert"><span class="qa-pulse"></span><div><b>${e(a.title)}</b><small>${e(a.body)}</small></div></div>`).join('')
-      : '<p class="qa-sub">All clear. No outages reported by other residents right now. ✅</p>'}</div>`;
+      : '<p class="qa-sub">All clear. No outages reported by other residents right now. <span class="ic ic-done" aria-hidden="true"></span></p>'}</div>`;
 
     $('main').innerHTML = header('Dashboard', 'Your utility and emergency reports at a glance.') +
       `<div class="grid four">
@@ -46,8 +46,8 @@
       <div class="grid two mt">
         ${card('Quick actions', `
           <div class="qa-tiles">
-            <button class="qa-tile water" onclick="quickFile('Water')"><span class="qa-ico">💧</span><b>Report Water Outage</b><small>No water or low pressure</small></button>
-            <button class="qa-tile elec" onclick="quickFile('Electricity')"><span class="qa-ico">⚡</span><b>Report Power Outage</b><small>Blackout or flickering</small></button>
+            <button class="qa-tile water" onclick="quickFile('Water')"><span class="qa-ico"><span class="ic ic-water" aria-hidden="true"></span></span><b>Report Water Outage</b><small>No water or low pressure</small></button>
+            <button class="qa-tile elec" onclick="quickFile('Electricity')"><span class="qa-ico"><span class="ic ic-electricity" aria-hidden="true"></span></span><b>Report Power Outage</b><small>Blackout or flickering</small></button>
           </div>
           <div class="actions" style="margin-top:12px">
             <button class="secondary" onclick="openApp('status')">Report Status</button>
@@ -55,7 +55,7 @@
           </div>
           ${latest}${alertBox}
           <div class="qa-tip"><span id="tipIco" class="qa-tip-ico"></span><div><b id="tipHead"></b><p id="tipText"></p></div></div>
-          <a class="qa-sos" href="tel:911"><span>📞</span><div><b>Emergency hotline: 911</b><small>For immediate danger, call right away.</small></div></a>`)}
+          <a class="qa-sos" href="tel:911"><span><span class="ic ic-telephone" aria-hidden="true"></span></span><div><b>Emergency hotline: 911</b><small>For immediate danger, call right away.</small></div></a>`)}
         ${card('Recent activity', m.length ? m.slice(0, 4).map(reportCard).join('') : '<div class="empty">You have not submitted a report yet.</div>')}
       </div>`;
 
@@ -65,7 +65,7 @@
       if (!h) { clearInterval(tipTimer); return; }
       const [ic, head, txt] = TIPS[t++ % TIPS.length];
       const box = h.closest('.qa-tip'); box.classList.remove('swap'); void box.offsetWidth; box.classList.add('swap');
-      document.getElementById('tipIco').textContent = ic; h.textContent = head; document.getElementById('tipText').textContent = txt;
+      document.getElementById('tipIco').innerHTML = ic ? `<span class="ic ic-${ic}"></span>` : ''; h.textContent = head; document.getElementById('tipText').textContent = txt;
     };
     clearInterval(tipTimer); showTip(); tipTimer = setInterval(showTip, 6000);
   };
