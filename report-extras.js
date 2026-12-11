@@ -4,8 +4,8 @@
 (function () {
   'use strict';
 
-  const SCOPES = [['My home only', '🏠'], ['My street / purok', '🏘️'], ['Whole barangay', '📍']];
-  const NEEDS  = [['Elderly at home', '👵'], ['Infant or child', '👶'], ['Medical equipment', '🩺'], ['Business / clinic', '🏪']];
+  const SCOPES = [['My home only', '<span class="ic ic-home" aria-hidden="true"></span>'], ['My street / purok', ''], ['Whole barangay', '<span class="ic ic-loc" aria-hidden="true"></span>']];
+  const NEEDS  = [['Elderly at home', ''], ['Infant or child', ''], ['Medical equipment', ''], ['Business / clinic', '']];
   const DURS   = [['1 hr', 1, 'Hours'], ['2 hrs', 2, 'Hours'], ['6 hrs', 6, 'Hours'], ['12 hrs', 12, 'Hours'], ['1 day', 1, 'Days'], ['3 days', 3, 'Days']];
   const fr = { scope: '', needs: new Set(), tried: false };
 
@@ -66,7 +66,7 @@
             <select id="reportLandmark" onchange="landmarkChange(this.value);frUpdate()"><option value="">Select landmark</option>${LANDMARKS.map(l => `<option>${l}</option>`).join('')}</select>
             <input id="reportLandmarkOther" class="hidden" oninput="frUpdate()" placeholder="Type the street, purok or landmark"></div>
         </div>
-        <button type="button" id="pinBtn" class="secondary pin-btn" onclick="pinMyLocation()">📍 Pin my exact location (optional)</button>
+        <button type="button" id="pinBtn" class="secondary pin-btn" onclick="pinMyLocation()"><span class="ic ic-pin" aria-hidden="true"></span> Pin my exact location (optional)</button>
 
         <div id="frWarn"></div>
 
@@ -99,7 +99,7 @@
     const needs = [...fr.needs], pri = suggest(fr.scope, needs);
     const label = cat === 'Electricity' ? 'Power outage' : 'Water outage';
 
-    sum.innerHTML = `<div class="fr-sum-ico">${cat === 'Electricity' ? '⚡' : '💧'}</div>
+    sum.innerHTML = `<div class="fr-sum-ico">${cat === 'Electricity' ? '<span class="ic ic-electricity" aria-hidden="true"></span>' : '<span class="ic ic-water" aria-hidden="true"></span>'}</div>
       <div class="fr-sum-txt"><b>${label} · ${e(b || 'location not chosen')}</b><small>${e(lm)} · ${dur ? 'about ' + e(dur) + ' ' + e(unit.toLowerCase()) : 'duration not set'} · ${e(fr.scope || 'reach not chosen')}${needs.length ? ' · ' + e(needs.join(', ')) : ''}</small></div>
       <span class="fr-pri ${pri.toLowerCase()}">Likely ${pri} urgency</span>`;
 
@@ -119,7 +119,7 @@
       if (list.some(n => n.type === 'outage' && n.category === cat && (n.title || '').includes(b)))
         warn = `Someone already reported a ${cat.toLowerCase()} outage in ${e(b)}. If it is the same problem, you can skip filing.`;
     }
-    $('frWarn').innerHTML = warn ? `<div class="fr-warn"><span>⚠️</span>${warn}</div>` : '';
+    $('frWarn').innerHTML = warn ? `<div class="fr-warn"><span><span class="ic ic-report" aria-hidden="true"></span></span>${warn}</div>` : '';
   };
 
   // what is still missing on the form (the optional "needs" chips are not required)
@@ -177,13 +177,13 @@
       // Reporter's Notes box (built from the buttons the user pressed)
       const box = document.querySelector('.d-info');
       if (box) box.insertAdjacentHTML('beforeend',
-        `<div class="adm-note"><b>📝 Reporter's Notes</b>
+        `<div class="adm-note"><b><span class="ic ic-report" aria-hidden="true"></span> Reporter's Notes</b>
           <p>Affected area: <strong>${e(p.scope)}</strong></p>
           <p>Needs urgent help: <strong>${p.needs.length ? e(p.needs.join(', ')) : 'None selected'}</strong></p></div>`);
 
       // suggested priority
       const sug = suggest(p.scope, p.needs), sel = $('dPri'), line = sel && sel.closest('.uline');
-      if (line) line.insertAdjacentHTML('afterend', `<div class="adm-sug"><span>💡 Suggested priority: <b>${sug}</b></span>${sel.value === sug ? '<em>already set</em>' : `<button type="button" onclick="document.getElementById('dPri').value='${sug}'">Apply</button>`}</div>`);
+      if (line) line.insertAdjacentHTML('afterend', `<div class="adm-sug"><span>Suggested priority: <b>${sug}</b></span>${sel.value === sug ? '<em>already set</em>' : `<button type="button" onclick="document.getElementById('dPri').value='${sug}'">Apply</button>`}</div>`);
     } catch (err) { console.error(err); }
   };
 
@@ -196,7 +196,7 @@
         const id = (/selectManage\('([^']+)'\)/.exec(btn.getAttribute('onclick')) || [])[1];
         const r = reports.find(x => x.id === id), p = r && parse(r.details);
         if (!p || suggest(p.scope, p.needs) !== 'High') return;
-        const cell = tr.children[4];
+        const cell = tr.children[3];
         if (cell && !cell.querySelector('.adm-flag')) cell.insertAdjacentHTML('beforeend', '<span class="adm-flag" title="Reporter flagged urgent needs or a wide area">!</span>');
       });
     } catch (err) { console.error(err); }
