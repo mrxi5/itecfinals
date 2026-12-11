@@ -25,15 +25,15 @@
   }
 
   const STAGES = {
-    Received:      ['⏳', 'wait',  'We received your report. A team will review it soon.'],
-    Queued:        ['⏸️', 'hold',  'Your report is on hold while the team waits for parts or a site check.'],
-    'In Progress': ['🛠️', 'work',  'A crew is working on it right now. We will update you here.'],
-    Restored:      ['✅', 'done',  'Service has been restored. Thank you for helping our community!']
+    Received:      ['<span class="ic ic-time_clock" aria-hidden="true"></span>', 'wait',  'We received your report. A team will review it soon.'],
+    Queued:        ['<span class="ic ic-time_clock" aria-hidden="true"></span>', 'hold',  'Your report is on hold while the team waits for parts or a site check.'],
+    'In Progress': ['<span class="ic ic-in_progress" aria-hidden="true"></span>', 'work',  'A crew is working on it right now. We will update you here.'],
+    Restored:      ['<span class="ic ic-done" aria-hidden="true"></span>', 'done',  'Service has been restored. Thank you for helping our community!']
   };
 
   window.stPick = id => { selectedReportId = id; window.statusPage(); };
   window.stCopy = (code, btn) => {
-    try { navigator.clipboard.writeText(code); btn.textContent = '✓ Copied'; setTimeout(() => { btn.textContent = '📋 Copy report code'; }, 1600); } catch (_) {}
+    try { navigator.clipboard.writeText(code); btn.textContent = '✓ Copied'; setTimeout(() => { btn.textContent = 'Copy report code'; }, 1600); } catch (_) {}
   };
 
   function updateEta(r) {
@@ -50,8 +50,8 @@
   function confetti(card, kind) {
     if (!card || window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches) return;
     const box = document.createElement('div'); box.className = 'st-confetti';
-    const pieces = kind === 'elec' ? ['⚡', '✨', '🟠'] : ['💧', '✨', '🔵'];
-    box.innerHTML = Array.from({ length: 28 }, (_, i) => `<span style="left:${(i * 13 + 5) % 100}%;--d:${(i % 7) * .12}s;--x:${(i % 2 ? 1 : -1) * (20 + i % 5 * 14)}px;--r:${i * 47}deg">${pieces[i % 3]}</span>`).join('');
+    const pieces = kind === 'elec' ? ['<span class="ic ic-electricity" aria-hidden="true"></span>'] : ['<span class="ic ic-water" aria-hidden="true"></span>'];
+    box.innerHTML = Array.from({ length: 28 }, (_, i) => `<span style="left:${(i * 13 + 5) % 100}%;--d:${(i % 7) * .12}s;--x:${(i % 2 ? 1 : -1) * (20 + i % 5 * 14)}px;--r:${i * 47}deg">${pieces[0]}</span>`).join('');
     card.appendChild(box); setTimeout(() => box.remove(), 3200);
   }
 
@@ -65,7 +65,7 @@
 
     const done = r.status === 'Restored', idx = done ? 2 : r.status === 'In Progress' ? 1 : 0;
     const theme = r.category === 'Electricity' ? 'elec' : 'water';
-    const icon = { Water: FI.water, Electricity: FI.elec }[r.category] || '⚠';
+    const icon = { Water: FI.water, Electricity: FI.elec }[r.category] || '<span class="ic ic-report" aria-hidden="true"></span>';
     const label = ['Water', 'Electricity'].includes(r.category) ? r.category + ' Outage' : r.category;
     const dt = new Date(r.created_at);
     const when = `${dt.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })} • ${dt.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}`;
@@ -76,33 +76,38 @@
     const wave = '<svg viewBox="0 0 1200 120" preserveAspectRatio="none"><path d="M0 60 C150 20 450 100 600 60 C750 20 1050 100 1200 60 V120 H0Z"/></svg>';
     const bolt = '<svg viewBox="0 0 24 24"><path d="M13.5 2 4.5 13.5h6.5L10 22l9.500-12H13z"/></svg>';
 
-    const picker = m.length > 1 ? `<div class="st-picker">${m.slice(0, 6).map(x => `<button type="button" class="st-pick ${x.id === r.id ? 'on' : ''}" onclick="stPick('${x.id}')"><i class="${x.status === 'Restored' ? 'g' : x.status === 'In Progress' ? 'b' : 'a'}"></i>${e(x.category === 'Water' ? '💧' : '⚡')} #${e(x.report_code)}</button>`).join('')}</div>` : '';
+    // report history: a list beside the report box (all reports, newest first)
+    const history = `<aside class="rs-box st-box st-history"><h4>My Reports <span>${m.length}</span></h4><ul>${m.map(x => `<li><button type="button" class="st-item ${x.id === r.id ? 'on' : ''}" onclick="stPick('${x.id}')">
+      <span class="st-item-ico"><span class="ic ic-${x.category === 'Water' ? 'water' : x.category === 'Electricity' ? 'electricity' : 'report'}" aria-hidden="true"></span></span>
+      <span class="st-item-txt"><b>#${e(x.report_code)}</b><small>${e(x.barangay)} · ${new Date(x.created_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}</small></span>
+      <span class="st-item-status ${x.status === 'Restored' ? 'g' : x.status === 'In Progress' ? 'b' : 'a'}">${e(stText(x))}</span></button></li>`).join('')}</ul></aside>`;
 
-    const stepNames = [['Reported', '📩', ''], ['In Progress', '🛠️', hasEta(r) ? `(Estimated: ${e(r.eta_hours)} hr)` : ''], ['Restoration', '✅', done ? '(Done)' : '(Pending)']];
+    const stepNames = [['Reported', '<span class="ic ic-reported" aria-hidden="true"></span>', ''], ['In Progress', '<span class="ic ic-in_progress" aria-hidden="true"></span>', hasEta(r) ? `(Estimated: ${e(r.eta_hours)} hr)` : ''], ['Restoration', '<span class="ic ic-done" aria-hidden="true"></span>', done ? '(Done)' : '(Pending)']];
     const steps = `<div class="st-steps" style="--p:${idx * 50}%"><div class="st-line"><i></i></div>${stepNames.map(([n, ic, sub], i) => {
       const dn = i < idx || (done && i === 2);
       return `<div class="st-step ${dn ? 'done' : i === idx ? 'now' : ''}" style="--i:${i}"><span class="st-node">${dn ? '✓' : `<em>${ic}</em>`}</span><b>${n}</b><small>${sub}</small></div>`;
     }).join('')}</div>`;
 
     const eta = hasEta(r) ? `<div id="stEta" class="st-eta"><svg class="st-ring" viewBox="0 0 120 120"><circle class="bg" cx="60" cy="60" r="52"/><circle id="stRing" class="fg" cx="60" cy="60" r="52" stroke-dasharray="${RING.toFixed(1)}" stroke-dashoffset="${RING.toFixed(1)}"/></svg>
-      <div class="st-eta-mid">${r.category === 'Electricity' ? '⚡' : '💧'}</div>
+      <div class="st-eta-mid">${r.category === 'Electricity' ? '<span class="ic ic-electricity" aria-hidden="true"></span>' : '<span class="ic ic-water" aria-hidden="true"></span>'}</div>
       <div class="st-eta-txt"><small>Estimated time left</small><b id="stCount">--</b><span id="stEnd"></span></div></div>` : '';
 
     const p = TAGS.exec(r.details || '');
     const userText = p ? p[3] : (r.details || '');
-    const tags = p ? `<div class="st-tags"><span class="st-tag">📍 ${e(p[1])}</span>${p[2] ? p[2].split(', ').map(n => `<span class="st-tag warn">⚠ ${e(n)}</span>`).join('') : ''}</div>` : '';
-    const facts = [['📍', 'Location', r.barangay], ['🏷️', 'Landmark', r.landmark], ['⏱️', 'Outage lasted', `${r.duration_hours} hr(s) when reported`], ['🚦', 'Priority', r.priority === 'Unassigned' ? 'Not set yet' : r.priority], ['🕒', 'Reported', timeAgo(r.created_at)]]
+    const tags = p ? `<div class="st-tags"><span class="st-tag"><span class="ic ic-loc" aria-hidden="true"></span> ${e(p[1])}</span>${p[2] ? p[2].split(', ').map(n => `<span class="st-tag warn"><span class="ic ic-report" aria-hidden="true"></span> ${e(n)}</span>`).join('') : ''}</div>` : '';
+    const facts = [['<span class="ic ic-loc" aria-hidden="true"></span>', 'Location', r.barangay], ['<span class="ic ic-landmark" aria-hidden="true"></span>', 'Landmark', r.landmark], ['<span class="ic ic-time_clock" aria-hidden="true"></span>', 'Outage lasted', `${r.duration_hours} hr(s) when reported`], ['<span class="ic ic-priority" aria-hidden="true"></span>', 'Priority', r.priority === 'Unassigned' ? 'Not set yet' : r.priority], ['<span class="ic ic-time_clock" aria-hidden="true"></span>', 'Reported', timeAgo(r.created_at)]]
       .map(([ic, k, v], i) => `<div class="st-fact" style="--i:${i}"><span>${ic}</span><div><small>${k}</small><b>${e(v)}</b></div></div>`).join('');
 
     const hist = [{ t: r.created_at, text: 'Report submitted' }, ...(Array.isArray(r.history) ? r.history : [])];
     const tl = hist.map((h, i) => `<div class="st-ev ${i === hist.length - 1 ? 'last' : ''}" style="--i:${i}"><i></i><div><b>${e(h.text)}</b><small>${new Date(h.t).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</small></div></div>`).join('');
 
+    const oldList = document.querySelector('.st-history ul'), listTop = oldList ? oldList.scrollTop : 0;
     $('main').innerHTML = `<div class="card fr-card rs-card st-card ${theme}">
       <div class="fr-bg">
         <div class="fr-layer water"><div class="wave w1">${wave}</div><div class="wave w2">${wave}</div><div class="bubbles">${bubbles}</div></div>
         <div class="fr-layer elec"><div class="glow"></div><div class="bigbolt">${bolt}</div><div class="sparks">${sparks}</div></div>
       </div>
-      <div class="fr-body">${head}${picker}
+      <div class="fr-body">${head}<div class="st-layout"><div class="st-main">
         <div class="rs-box st-box">
           <div class="rs-head"><div class="rs-title"><span class="rs-ico">${icon}</span><div><b>Report #${e(r.report_code)}</b><span class="rs-cat">${e(label)}</span></div></div>
             <span class="rs-date">Submitted: ${e(when)}</span></div>
@@ -114,9 +119,12 @@
         <div class="rs-box st-box st-tl"><h4>Updates</h4>${tl}</div>
         <div class="st-actions">
           <button class="secondary outline back-btn" onclick="openApp('dashboard')"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5M11 6l-6 6 6 6" fill="none" stroke="currentColor" stroke-width="2.200" stroke-linecap="round" stroke-linejoin="round"/></svg> Back to Dashboard</button>
-          <button type="button" class="secondary outline st-copy" onclick="stCopy('${e(r.report_code)}',this)">📋 Copy report code</button>
+          <button type="button" class="secondary outline st-copy" onclick="stCopy('${e(r.report_code)}',this)">Copy report code</button>
         </div>
+        </div>${history}</div>
       </div></div>`;
+
+    document.querySelector('.st-history ul').scrollTop = listTop;
 
     // animations: fill the progress line, count down, celebrate
     setTimeout(() => { const s = document.querySelector('.st-steps'); if (s) s.classList.add('go'); }, 80);
