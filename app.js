@@ -275,7 +275,7 @@ function filePage() {
         <div class="field"><label><span class="lico">${FI.pin}</span> Location</label><select id="reportBarangay">${barangays.map(b => `<option>${e(b)}</option>`).join('')}</select></div>
         <div class="field"><label><span class="lico">${FI.building}</span> Landmark</label><select id="reportLandmark" onchange="landmarkChange(this.value)">${LANDMARKS.map(l => `<option>${l}</option>`).join('')}</select>
           <input id="reportLandmarkOther" class="hidden" placeholder="Type the street, purok or landmark"></div></div>
-      <button type="button" id="pinBtn" class="secondary pin-btn" onclick="pinMyLocation()">📍 Pin my exact location (optional)</button>
+      <button type="button" id="pinBtn" class="secondary pin-btn" onclick="pinMyLocation()"><span class="ic ic-pin" aria-hidden="true"></span> Pin my exact location (optional)</button>
       <div class="dur"><div class="clock">${FI.clock}</div><div class="dur-body"><b>Current Outage Duration</b>
         <div class="formrow dur-inputs"><input id="reportDuration" type="number" min="0" step="0.5" value="2"><select id="reportUnit"><option>Hours</option><option>Days</option></select></div>
         <small class="muted">(e.g. 2 Hours, 1 Day, 3 Days)</small></div></div>
@@ -351,7 +351,7 @@ function showBell() {
   if (!current) return;
   if (isAdmin()) {
     const list = reports.filter(r => r.status === 'Received').slice(0, 5);
-    $('modalContent').innerHTML = `<h3 style="margin-bottom:12px">🔔 New reports</h3>` +
+    $('modalContent').innerHTML = `<h3 style="margin-bottom:12px"><span class="ic ic-report" aria-hidden="true"></span> New reports</h3>` +
       (list.length ? list.map(reportCard).join('') : '<div class="empty">Nothing new right now.</div>');
     $('modal').classList.remove('hidden');
     return;
@@ -452,7 +452,7 @@ function statusPage() {
   const done = r.status === 'Restored';
   const idx = done ? 2 : r.status === 'In Progress' ? 1 : 0;
   const steps = [['Reported', ''], ['In Progress', r.eta_hours != null && !done ? `(Estimated: ${e(r.eta_hours)} hr)` : ''], ['Restoration', done ? '(Done)' : '(Pending)']];
-  const icon = { Water: FI.water, Electricity: FI.elec }[r.category] || '⚠';
+  const icon = { Water: FI.water, Electricity: FI.elec }[r.category] || '<span class="ic ic-report" aria-hidden="true"></span>';
   const label = ['Water', 'Electricity'].includes(r.category) ? r.category + ' Outage' : r.category;
   const dt = new Date(r.created_at);
   const when = `${dt.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })} • ${dt.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}`;
@@ -777,6 +777,9 @@ const AI = {
   bulb: svgi('<path d="M12 2a7 7 0 0 0-4 12.700V17h8v-2.300A7 7 0 0 0 12 2zM9 19h6v1.500L13.500 22h-3L9 20.500z"/>'),
   solar: svgi('<path d="M5 9h14l2 9H3zm3.500 1.500-.8 2.500h3v-2.500zm4 0V13h3.200l-.8-2.500zM7 14.500 6.200 17h4.500v-2.500zm5.500 0V17h5l-.9-2.500zM11 18h2v3h3v1H8v-1h3zM12 2h1v4h-1zM6.500 3.500l.8-.6 2.2 3-.8.6zm11 0-.8-.6-2.200 3 .8.6z"/>')
 };
+// File a Report and Report Status use the picture icons (see icons.css)
+const pic = n => `<span class="ic ic-${n}" aria-hidden="true"></span>`;
+Object.assign(FI, { doc: pic('report'), water: pic('water'), elec: pic('electricity'), pin: pic('loc'), building: pic('landmark'), clock: pic('time_clock') });
 const ADMIN_NAV = [['dashboard', AI.home, 'Dashboard'], ['active', AI.active, 'View Active Activity'], ['manage', AI.doc, 'Manage Reports'],
   ['verify', AI.shield, 'Verifications'], ['realtime', AI.monitor, 'View Realtime Status'], ['analysis', AI.chart, 'View Analysis']];
 function toggleSide() { $('app').classList.toggle('collapsed'); setTimeout(() => activeMap && activeMap.invalidateSize(), 250); }
@@ -883,6 +886,53 @@ function gotoPg(n) { managePg = n; managePage(); }
 function selectManage(id) { selectedManage = id; manageView = 'detail'; managePage(); }
 function backToList() { manageView = 'list'; managePage(); }
 
+/* Priority, estimated restoration and status are set straight from the table.
+   Unsaved picks are kept in rowDrafts so searching or changing page does not lose them. */
+const rowDrafts = {};
+const etaParts = h => h == null ? ['', 'Hours'] : (Number(h) >= 24 && Number(h) % 24 === 0) ? [Number(h) / 24, 'Days'] : [Number(h), 'Hours'];
+const rowValues = r => { const [eta, unit] = etaParts(r.eta_hours); return { priority: r.priority, eta: String(eta), unit, status: r.status, ...rowDrafts[r.id] }; };
+
+function rowEdit(id, key, value) {
+  rowDrafts[id] = { ...rowDrafts[id], [key]: value };
+  const b = $('save-' + id); if (b) b.disabled = false;
+}
+
+async function saveRow(id) {
+  const r = reports.find(x => x.id === id); if (!r || !rowDrafts[id]) return;
+  const v = rowValues(r), b = $('save-' + id);
+  if (v.eta !== '' && !(Number(v.eta) >= 0)) return alert('The estimated restoration time must be 0 or more.');
+  const labels = { Received: 'Pending', Queued: 'On Hold', 'In Progress': 'In Progress', Restored: doneWord(r) };
+  const entry = { t: new Date().toISOString(), text: v.status !== r.status ? `Status updated to ${labels[v.status]} by Admin` : 'Report details updated by Admin' };
+  if (b) b.disabled = true;
+  const { error } = await supabaseClient.from('reports').update({
+    status: v.status, priority: v.priority,
+    eta_hours: v.eta === '' ? null : Number(v.eta) * (v.unit === 'Days' ? 24 : 1),
+    history: [...(Array.isArray(r.history) ? r.history : []), entry]
+  }).eq('id', id);
+  if (error) { if (b) b.disabled = false; return alert(/history/.test(error.message) ? 'Please run the updated schema.sql in Supabase first (it adds the history column).' : error.message); }
+  delete rowDrafts[id];
+  await loadReports(); alert('Changes saved.'); managePage();
+}
+
+async function saveNotes(id) {
+  const { error } = await supabaseClient.from('reports').update({ admin_notes: $('dNotes').value.trim() }).eq('id', id);
+  if (error) return alert(/admin_notes/.test(error.message) ? 'Please run the updated schema.sql in Supabase first (it adds the notes column).' : error.message);
+  await loadReports(); alert('Changes saved.'); manageDetail();
+}
+
+function manageRow(r) {
+  const v = rowValues(r), id = r.id;
+  const opt = (arr, val) => arr.map(([k, l]) => `<option value="${k}" ${val === k ? 'selected' : ''}>${l}</option>`).join('');
+  const sel = (key, label, arr, cls) => `<select class="rsel ${cls}" aria-label="${label}" data-key="${key}" onchange="rowEdit('${id}','${key}',this.value)${key === 'priority' ? ";this.className='rsel p-'+this.value" : ''}">${opt(arr, v[key])}</select>`;
+  return `<tr><td>#${e(r.report_code)}</td><td>${catIcon(r.category)}${e(catLabel(r.category))}</td>
+    <td><b>${e(r.barangay)}</b><small class="rsub">${e(r.landmark)}</small></td>
+    <td>${sel('priority', 'Priority', ['Unassigned', 'High', 'Medium', 'Low'].map(x => [x, x]), 'p-' + v.priority)}</td>
+    <td><span class="reta"><input type="number" min="0" step="0.5" placeholder="Set" aria-label="Estimated restoration" value="${e(v.eta)}" oninput="rowEdit('${id}','eta',this.value)">${sel('unit', 'Unit', [['Hours', 'Hrs'], ['Days', 'Days']], '')}</span>
+      <small class="rsub">Out for ${e(r.duration_hours)} hr(s) when reported</small></td>
+    <td>${sel('status', 'Status', [['Received', 'Pending'], ['Queued', 'On Hold'], ['In Progress', 'In Progress'], ['Restored', doneWord(r)]], '')}</td>
+    <td><span class="ract"><button class="rsave" id="save-${id}" ${rowDrafts[id] ? '' : 'disabled'} onclick="saveRow('${id}')">Save</button><button class="viewbtn" onclick="selectManage('${id}')">View</button></span></td></tr>`;
+}
+
 function managePage() {
   if (!isAdmin()) return openApp('dashboard');
   if (manageView === 'detail') return manageDetail();
@@ -902,11 +952,8 @@ function managePage() {
     `<div class="mtools">${tabs.map(([k, ic, l]) => `<button class="ftab ${k.toLowerCase()} ${manageFilter === k ? 'on' : ''}" onclick="setManageFilter('${k}')"><span>${ic}</span>${l}</button>`).join('')}
       <label class="afield search"><span>${AI.search}</span><input type="text" id="mSearch" placeholder="Search reports..." value="${e(manageSearch)}" oninput="setManageSearch(this.value)"></label>
       <label class="afield date"><span>${AI.cal}</span><em>Filter by Date</em><input type="date" value="${e(manageDate)}" onchange="setManageDate(this.value)"></label></div>
-    <div class="atable table-wrap"><table class="wide"><thead><tr><th>Report ID</th><th>Category</th><th>Location</th><th>Barangay</th><th>Priority</th><th>Duration</th><th>Status</th><th>Actions</th></tr></thead><tbody>
-      ${rows.map(r => `<tr><td>#${e(r.report_code)}</td><td>${catIcon(r.category)}${e(catLabel(r.category))}</td><td>${e(r.landmark)}</td><td>${e(r.barangay)}</td>
-        <td><span class="pill ${prCls(r.priority)}">${e(r.priority)}</span></td><td>${e(r.duration_hours)} ${Number(r.duration_hours) === 1 ? 'hr' : 'hrs'}</td>
-        <td><span class="pill ${stCls(r)}">${e(admSt(r))}</span></td>
-        <td><button class="viewbtn" onclick="selectManage('${r.id}')">View</button></td></tr>`).join('') || '<tr><td colspan="8" class="empty">No reports found.</td></tr>'}
+    <div class="atable table-wrap"><table class="wide"><thead><tr><th>Report ID</th><th>Category</th><th>Location</th><th>Priority</th><th>Est. Restoration</th><th>Status</th><th>Actions</th></tr></thead><tbody>
+      ${rows.map(manageRow).join('') || '<tr><td colspan="7" class="empty">No reports found.</td></tr>'}
     </tbody></table></div>
     <div class="pager"><span>Showing ${from}–${list.length ? from + rows.length - 1 : 0} of ${list.length} reports</span>
       <div class="actions"><button class="pg" ${managePg <= 1 ? 'disabled' : ''} onclick="gotoPg(${managePg - 1})">‹</button>
@@ -927,14 +974,10 @@ function manageDetail() {
         ${row('Report ID', '#' + e(r.report_code))}${row('Category', catIcon(r.category) + e(catLabel(r.category)))}
         ${row('Location', e(r.landmark) + ', ' + e(r.barangay))}${row('Priority', `<span class="pill ${prCls(r.priority)}">${e(r.priority)}</span>`)}
         ${row('Duration', e(r.duration_hours) + ' hours')}${row('Submitted At', dt(r.created_at))}${row('Reporter', e(r.user_name))}
-        ${row('Status', `<span class="pill ${stCls(r)}">${e(admSt(r))}</span>`)}${row('Description', e(r.details || 'No description'))}</div>`, catIcon(r.category), '', 'd-info')}
+        ${row('Status', `<span class="pill ${stCls(r)}">${e(admSt(r))}</span>`)}${row('Est. Restoration', r.eta_hours == null ? 'Not set' : e(etaParts(r.eta_hours).join(' ').toLowerCase()))}${row('Description', e(r.details || 'No description'))}</div>`, catIcon(r.category), '', 'd-info')}
       ${box('Location Map', '<div id="detailMap" class="mapbox big"></div>', AI.pin, '', 'd-map')}
-      ${box('Update Report Status', `<div class="uline"><label for="dEta">Estimated Restoration:</label><input id="dEta" type="number" min="0" step="0.5" value="${r.eta_hours ?? ''}"><select id="dUnit"><option>Hours</option><option>Days</option></select></div>
-        <div class="uline two-col"><label for="dStatus">Current Status:</label><select id="dStatus">${opt([['Received', 'Pending'], ['Queued', 'On Hold'], ['In Progress', 'In Progress'], ['Restored', doneWord(r)]], r.status)}</select></div>
-        <div class="uline two-col"><label for="dPri">Priority:</label><select id="dPri">${opt(['Unassigned', 'High', 'Medium', 'Low'].map(x => [x, x]), r.priority)}</select></div>
-        <label class="ulabel" for="dNotes">Admin Notes:</label><textarea id="dNotes" rows="4" placeholder="Notes for the team...">${e(r.admin_notes || '')}</textarea>
-        <button class="savebtn" onclick="saveDetail('${r.id}')">${AI.save} Save Changes</button>
-        <div class="infonote"><span>i</span>This report will be updated automatically once the restoration is completed.</div>`, AI.clock, '', 'd-update')}
+      ${box('Admin Notes', `<textarea id="dNotes" rows="5" aria-label="Admin notes" placeholder="Notes for the team...">${e(r.admin_notes || '')}</textarea>
+        <button class="savebtn" onclick="saveNotes('${r.id}')">${AI.save} Save Note</button>`, AI.doc, '', 'd-update')}
       ${box('Report History', `<div class="timeline">${hist.map(h => `<div class="hist"><b>${dt(h.t)}</b> — ${e(h.text)}</div>`).join('')}</div>`, AI.clock, '', 'd-hist')}
     </div>`);
   coordsFor(r).then(c => { if (selectedManage !== r.id || manageView !== 'detail' || page !== 'manage') return; const mp = mountMap('detailMap', c, 16); if (!mp) return;
@@ -986,7 +1029,7 @@ function pinMyLocation() {
 function verificationPage() {
   const v = current.verification || {};
   if (!current.verified && v.status === 'pending') {
-    $('main').innerHTML = `<div class="verify-head"><div class="shield">⏳</div><h1>Verification under review</h1>
+    $('main').innerHTML = `<div class="verify-head"><div class="shield"><span class="ic ic-time_clock" aria-hidden="true"></span></div><h1>Verification under review</h1>
       <p>An admin is checking your selfie and ID. You can file reports once you are approved.</p></div>
       <div style="text-align:center"><button class="primary" onclick="checkStatus()">Check status</button></div>`;
     killMap(); return;
@@ -1081,10 +1124,10 @@ async function openCamera(kind) {
     camStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: kind === 'selfie' ? 'user' : 'environment', width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });
   } catch (_) { closeModal(); return alert('Camera access was blocked. Allow the camera in your browser settings, then try again.'); }
   const selfie = kind === 'selfie';
-  $('modalContent').innerHTML = `<h3 style="margin-bottom:6px">${selfie ? '🙂 Live face check' : '🪪 Scan your valid ID'}</h3>
+  $('modalContent').innerHTML = `<h3 style="margin-bottom:6px">${selfie ? 'Live face check' : 'Scan your valid ID'}</h3>
     <p id="camMsg" class="small" style="margin-bottom:10px;font-weight:700">${selfie ? 'Center your face in the oval…' : 'Hold your real, physical ID flat inside the frame. Uploaded photos or screenshots are not accepted.'}</p>
     <div class="cam"><video id="camVideo" autoplay playsinline muted class="${selfie ? 'mirror' : ''}"></video><div class="cam-guide ${selfie ? 'oval' : 'card-frame'}"></div></div>
-    <div class="actions" style="margin-top:12px;justify-content:center">${selfie ? '' : `<button id="snapBtn" class="primary" onclick="snapId()">📷 Capture ID</button>`}<button class="secondary" onclick="closeModal()">Cancel</button></div>`;
+    <div class="actions" style="margin-top:12px;justify-content:center">${selfie ? '' : `<button id="snapBtn" class="primary" onclick="snapId()">Capture ID</button>`}<button class="secondary" onclick="closeModal()">Cancel</button></div>`;
   const v = $('camVideo'); v.srcObject = camStream;
   if (selfie) { await v.play().catch(() => {}); runLiveness(v); }
 }
@@ -1092,7 +1135,7 @@ async function openCamera(kind) {
 async function runLiveness(v) {
   const opts = new faceapi.TinyFaceDetectorOptions({ inputSize: 320, scoreThreshold: .5 });
   const turn = Math.random() < .5 ? 'left' : 'right';
-  const steps = [['turn', `↩ Slowly turn your head to your ${turn.toUpperCase()}`], ['center', '🙂 Now look straight at the camera']];
+  const steps = [['turn', `Slowly turn your head to your ${turn.toUpperCase()}`], ['center', 'Now look straight at the camera']];
     let i = 0, t0 = Date.now();
   msgCam(steps[0][1]);
   while (camStream && $('camVideo') === v) {
@@ -1132,7 +1175,7 @@ async function snapId() {
   if (!v || !v.videoWidth) return alert('The camera is still starting. Try again in a second.');
   const btn = $('snapBtn'); btn.disabled = true; btn.textContent = 'Checking…';
   const c = shot(v);
-  const fail = t => { btn.disabled = false; btn.textContent = '📷 Capture ID'; msgCam('❌ ' + t); };
+  const fail = t => { btn.disabled = false; btn.textContent = 'Capture ID'; msgCam(t); };
   if (sharpness(c) < 20) return fail('The image is too blurry or dark. Hold the ID steady in good light.');
   let det = null;
   try { det = await faceapi.detectSingleFace(c, new faceapi.TinyFaceDetectorOptions({ inputSize: 608, scoreThreshold: .3 })).withFaceLandmarks().withFaceDescriptor(); } catch (_) {}
@@ -1161,7 +1204,7 @@ async function verifyAdminPage() {
     const ch = v.checks || {};
     cards.push(card(`${e(u.full_name || 'User')} <span class="pill amber">Pending</span>`, `
       <div class="grid two"><a href="${e(a)}" target="_blank"><img class="vimg" src="${e(a)}" alt="Selfie"></a><a href="${e(b)}" target="_blank"><img class="vimg" src="${e(b)}" alt="ID"></a></div>
-      <p class="small muted" style="margin-top:10px">📍 ${e(v.location || 'No location')}<br>Live check: ${ch.liveness && ch.liveness.passed ? '✓ passed' : '✗ none'} · Face match score: ${ch.face_match ? e(ch.face_match.distance) + ' (lower is closer)' : 'n/a'}<br>Submitted: ${v.submitted_at ? new Date(v.submitted_at).toLocaleString() : '—'}</p>
+      <p class="small muted" style="margin-top:10px"><span class="ic ic-loc" aria-hidden="true"></span> ${e(v.location || 'No location')}<br>Live check: ${ch.liveness && ch.liveness.passed ? '✓ passed' : '✗ none'} · Face match score: ${ch.face_match ? e(ch.face_match.distance) + ' (lower is closer)' : 'n/a'}<br>Submitted: ${v.submitted_at ? new Date(v.submitted_at).toLocaleString() : '—'}</p>
       <div class="actions" style="margin-top:12px"><button class="primary" onclick="reviewVerification('${u.id}',true)">✓ Approve</button><button class="secondary" onclick="reviewVerification('${u.id}',false)">✗ Reject</button></div>`));
   }
   $('main').innerHTML = header('Verifications', 'Review selfies and IDs submitted by users.') + (cards.length ? `<div class="grid two">${cards.join('')}</div>` : '<div class="card empty">No pending verifications.</div>');
