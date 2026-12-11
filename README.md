@@ -1,4 +1,4 @@
-WATT-CH updated web app
+WATT-CH 
 Included files
 - index.html — WATT-CH authentication and page structure (registration is user-only; no fake Google sign-in button).
 - styles.css — responsive navy/blue interface based on the supplied PDF reference.
