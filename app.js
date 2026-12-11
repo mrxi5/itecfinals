@@ -134,7 +134,7 @@ async function loadUserAndOpen(user) {
     $('who').textContent = isAdmin() ? 'Admin' : `Hello, ${name.split(' ')[0]}`;
     $('avatar').textContent = name[0].toUpperCase();
     $('app').classList.remove('collapsed');
-    $('userChip').classList.toggle('hidden', !isAdmin());
+    $('userChip').classList.toggle('hidden', isAdmin());   // no name chip on the admin page
     startNotifs();
     await loadReports();
     openApp(isAdmin() ? 'dashboard' : (current.verified ? 'dashboard' : 'verification'));
@@ -150,6 +150,7 @@ async function loadReports() {
 function openApp(next) {
   page = next;
   if (next === 'manage') manageView = 'list';
+  if (next === 'realtime') statIntro = true;
   clearInterval(refreshTimer);
   if (isAdmin() && next === 'realtime') refreshTimer = setInterval(() => refreshNow().catch(console.error), 20000);
   render();
@@ -503,7 +504,8 @@ async function saveReport(id) {
 
 const TASKS = [['review','Review Report'],['check','Check Location'],['crew','Assign Crew'],['update','Update Status']];
 const sim = { steps: 0, handovers: 0 };
-const taskDone = {};
+const taskDone = (() => { try { return JSON.parse(localStorage.getItem('wattch.taskDone') || '{}') || {}; } catch (_) { return {}; } })();
+const saveTaskDone = () => { try { localStorage.setItem('wattch.taskDone', JSON.stringify(taskDone)); } catch (_) {} };
 const doneWord = () => 'Restored';
 const stText = r => r.status === 'Restored' ? doneWord(r) : r.status;
 const hhmm = d => new Date(d).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
@@ -520,10 +522,38 @@ function taskCard(r) {
     <span class="muted">Reported by ${e(r.user_name)} • Urgency ${urg(r.priority)} • ${hhmm(r.created_at)}</span>
     <span class="pill ${r.status === 'Restored' ? 'green' : r.status === 'Queued' ? 'amber' : ''}" style="margin-left:auto">${stLabel(r.status)}</span></div>
     <div class="task-btns">
-      ${TASKS.map(([k, l]) => `<button class="tpill ${d[k] ? 'done' : ''}" onclick="taskAct('${r.id}','${k}')">${d[k] ? '✓ ' : '· '}${l}</button>`).join('')}
-      <button class="tpill" onclick="setStatus('${r.id}','Queued')">Put On Hold</button>
-      <button class="tpill" onclick="setStatus('${r.id}','Restored')">Mark Resolved</button>
+      ${TASKS.map(([k, l]) => `<button class="tpill ${d[k] ? 'done' : ''}" ${d[k] ? 'disabled' : ''} onclick="taskAct('${r.id}','${k}',this)">${d[k] ? '✓ ' : '· '}${l}</button>`).join('')}
+      <button class="tpill ${d.hold ? 'done' : ''}" ${d.hold ? 'disabled' : ''} onclick="taskStatus('${r.id}','hold','Queued',this)">${d.hold ? '✓ ' : ''}Put On Hold</button>
+      <button class="tpill ${d.resolve ? 'done' : ''}" ${d.resolve ? 'disabled' : ''} onclick="taskStatus('${r.id}','resolve','Restored',this)">${d.resolve ? '✓ ' : ''}Mark Resolved</button>
     </div></div>`;
+}
+
+// Priority Queue box (Story View): built from the live reports list
+function waitText(t) {
+  const m = Math.max(0, Math.floor((Date.now() - new Date(t).getTime()) / 60000));
+  return m < 60 ? `${m} min` : m < 1440 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${Math.floor(m / 1440)} d`;
+}
+function priorityQueue() {
+  const open = reports.filter(r => r.status !== 'Restored');
+  const count = u => open.filter(r => urg(r.priority) === u).length;
+  const bars = [[1, 'High urgency', 'hi'], [2, 'Medium urgency', 'md'], [3, 'Low urgency', 'lo']].map(([u, label, c]) =>
+    `<div class="pq-row"><div class="pq-top"><span>${label}</span><b class="${c}">${count(u)}</b></div>
+      <div class="pq-bar"><i class="${c}" style="width:${open.length ? Math.round(count(u) / open.length * 100) : 0}%"></i></div></div>`).join('');
+  // next case to handle: still waiting (In Queue / On Hold), most urgent first, then the one waiting longest
+  const next = open.filter(r => r.status === 'Received' || r.status === 'Queued')
+    .sort((a, b) => urg(a.priority) - urg(b.priority) || new Date(a.created_at) - new Date(b.created_at))[0];
+  const reviewed = next && (taskDone[next.id] || {}).review;
+  const nextBox = next ? `<div class="pq-next"><small>NEXT UP</small>
+      <div class="pq-line"><span class="cat ${catCls(next.category)}">${e(next.category.toUpperCase())}</span><b>${e(next.report_code)} • ${e(next.barangay)}</b></div>
+      <p>Reported by ${e(next.user_name)} • Urgency ${urg(next.priority)} • waiting ${waitText(next.created_at)}</p>
+      <button class="pq-go ${reviewed ? 'done' : ''}" ${reviewed ? 'disabled' : ''} onclick="taskAct('${next.id}','review',this)">${reviewed ? '✓ Review started' : 'Start Review'}</button></div>`
+    : '<div class="pq-next"><small>NEXT UP</small><p>No cases are waiting right now.</p></div>';
+  const by = {};
+  open.forEach(r => { by[r.barangay] = (by[r.barangay] || 0) + 1; });
+  const top = Object.entries(by).sort((a, b) => b[1] - a[1]).slice(0, 3);
+  return `<p class="boxsub">Open cases from residents, sorted by urgency.</p>${bars}${nextBox}
+    <h4 class="pq-h">Barangays with most open cases</h4>
+    ${top.length ? top.map(([b, n]) => `<div class="pq-brgy"><span>${e(b)}</span><b>${n} case${n === 1 ? '' : 's'}</b></div>`).join('') : '<div class="empty">No open cases.</div>'}`;
 }
 
 let taskFilter = 'All';
@@ -571,20 +601,12 @@ function realtimePage() {
       <div class="grid os mt"><div class="mapwrap"><div id="osMap" class="mapbox big"></div>${legend}</div>
         <div class="grid">${box('Current Status', `<div class="grid two" id="osStatus">${supplyMini()}</div>`)}${box('Recent Events', `<div id="osEvents">${eventList(4)}</div>`)}</div></div>`;
   } else {
-    const stat = (cls, ic, l, v) => `<div class="stat"><span class="stat-ico ${cls}">${ic}</span><div><small>${l}</small><b>${v}</b></div></div>`;
+    const stat = (cls, ic, l, v) => `<div class="stat ${statIntro ? 'intro' : ''}"><span class="stat-ico ${cls}">${ic}</span><div><small>${l}</small><b ${statIntro ? `data-to="${v}"` : ''}>${v}</b></div></div>`;
     const shown = shownTasks();
     const filter = `<select class="tfilter" aria-label="Filter tasks" onchange="setTaskFilter(this.value)">${[['All', 'All Active'], ['Received', 'In Queue'], ['Queued', 'On Hold'], ['In Progress', 'In Progress']].map(([v, l]) => `<option value="${v}" ${v === taskFilter ? 'selected' : ''}>${l}</option>`).join('')}</select>`;
-    body = `<div class="grid four">${stat('', AI.water, 'Elapsed Shift Steps', sim.steps)}${stat('', AI.hour, 'Waiting in Repair Queue', waiting.length)}${stat('green', AI.ok, 'Resolved Today', doneToday)}${stat('', AI.crew, 'Crew Handovers', sim.handovers)}</div>
+    body = `<div class="grid four rt-stats">${stat('', AI.water, 'Elapsed Shift Steps', sim.steps)}${stat('', AI.hour, 'Waiting in Repair Queue', waiting.length)}${stat('green', AI.ok, 'Resolved Today', doneToday)}${stat('', AI.crew, 'Crew Handovers', sim.handovers)}</div>
     <div class="story-grid mt">
-      ${box('File a Utility Complaint', `<div class="formrow">
-          <div class="field"><label for="cCat">Utility Category</label><select id="cCat"><option value="Water">💧 Water Interruption</option><option value="Electricity">⚡ Electricity Interruption</option></select></div>
-          <div class="field"><label for="cUrg">Urgency (1=Highest)</label><select id="cUrg"><option>1</option><option selected>2</option><option>3</option></select></div>
-          <div class="field"><label for="cSteps">Estimated Work (Steps)</label><input id="cSteps" type="number" min="1" value="3"></div>
-          <div class="field"><label for="cArea">Area / Purok</label><input id="cArea" list="brgyList" placeholder="e.g., Purok 3"><datalist id="brgyList">${barangays.map(b => `<option value="${e(b)}">`).join('')}</datalist></div>
-          <div class="field"><label for="cName">Resident / Caller Name</label><input id="cName" placeholder="e.g., Elena Ramos"></div>
-          <div class="field"><label for="cTime">Time of Complaint</label><input id="cTime" type="time" value="${new Date().toTimeString().slice(0, 5)}"></div></div>
-        <button class="savebtn" onclick="addComplaint()">${AI.plane} Submit Complaint</button>
-        <h4 class="dn-title">Dispatch Note</h4><p class="dn">Water and Electricity reports are queued. Use the task buttons to review, assign a crew, update, hold or resolve each case.</p>`, AI.doc, '', 'glow')}
+      ${box('Priority Queue', priorityQueue(), AI.hour, '', 'glow')}
       ${box('Submitted Complaints &amp; Field Tasks', `<p class="boxsub">Click a task pill to mark it complete, or put a case on hold while waiting for parts or site checks.</p>
         <div class="tasks" id="taskList">${shown.length ? shown.map(taskCard).join('') : '<div class="empty">No complaints here.</div>'}</div>`, '', filter, 'glow')}
     </div>
@@ -593,17 +615,33 @@ function realtimePage() {
         ${reports.slice(0, 4).map(r => `<tr><td><i class="sd ${evDot(r)}"></i>${new Date(lastTime(r)).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</td><td>${e(eventText(r))}</td><td>${e(r.barangay)}</td></tr>`).join('') || '<tr><td colspan="3" class="empty">No events yet.</td></tr>'}
         </tbody></table></div>`, AI.clock, `<button class="linkbtn" onclick="openApp('manage')">View All →</button>`, 'glow')}
       ${box('Barangay Activity Log', `<p class="boxsub">Recent submissions, holds, handovers, and completions</p>
-        ${reports.slice(0, 3).map(r => `<div class="logrow"><span>New ${e(r.category.toLowerCase())} complaint (${e(r.report_code)}) logged in ${e(r.barangay)}.</span><small>Step ${Object.values(taskDone[r.id] || {}).filter(Boolean).length}</small></div>`).join('') || '<div class="empty">No activity yet.</div>'}`, AI.doc, '', 'glow')}
+        ${reports.slice(0, 3).map(r => `<div class="logrow"><span>New ${e(r.category.toLowerCase())} complaint (${e(r.report_code)}) logged in ${e(r.barangay)}.</span><small>Step ${TASKS.filter(([k]) => (taskDone[r.id] || {})[k]).length}</small></div>`).join('') || '<div class="empty">No activity yet.</div>'}`, AI.doc, '', 'glow')}
     </div>`;
   }
   $('main').innerHTML = apanel('', ahead(AI.monitor, 'View Realtime Utility Status', 'Monitor the current status of water and electricity in all barangays.',
     `<button class="backbtn" onclick="refreshNow()">⟳ Refresh</button>`) + tabs + body);
   if (!storyView) { $('term').scrollTop = $('term').scrollHeight; drawStatusMap('osMap'); return; }
+  if (statIntro) { statIntro = false; countUpStats(); }     // numbers count up only when the page is first opened
   Object.entries(keep).forEach(([id, v]) => { if ($(id)) $(id).value = v; });
   if (keep.cCat !== undefined && focus && $(focus)) $(focus).focus();
   $('taskList').scrollTop = scroll;
 }
-function setView(v) { storyView = v; realtimePage(); }
+let statIntro = false;
+function countUpStats() {
+  if (window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  document.querySelectorAll('.rt-stats .stat b[data-to]').forEach(el => {
+    const to = Number(el.dataset.to);
+    if (!to) return;
+    const t0 = performance.now(), dur = 900;
+    const step = t => {
+      const k = Math.min(1, (t - t0) / dur);
+      el.textContent = Math.round(to * (1 - Math.pow(1 - k, 3)));
+      if (k < 1 && document.body.contains(el)) requestAnimationFrame(step); else el.textContent = to;
+    };
+    requestAnimationFrame(step);
+  });
+}
+function setView(v) { storyView = v; statIntro = v; realtimePage(); }
 async function refreshNow() {
   await loadReports();
   if (page !== 'realtime') return;
@@ -615,18 +653,34 @@ async function refreshNow() {
   drawPins(activeMap);
 }
 
-async function taskAct(id, key) {
-  (taskDone[id] ||= {})[key] = true;
+// every task button can be pressed only once: it turns green and stays locked
+function lockTask(id, key, btn) {
+  if ((taskDone[id] || {})[key]) return false;            // already pressed
+  (taskDone[id] ||= {})[key] = true; saveTaskDone();
+  if (btn) { btn.disabled = true; btn.classList.add('done'); btn.textContent = '✓ ' + btn.textContent.replace(/^[·✓]\s*/, ''); }
+  return true;
+}
+function unlockTask(id, key) { if (taskDone[id]) { delete taskDone[id][key]; saveTaskDone(); } }
+async function taskAct(id, key, btn) {
+  if (!lockTask(id, key, btn)) return;
   sim.steps++;
   if (key === 'crew') sim.handovers++;
-  if (key === 'update') return setStatus(id, 'In Progress', true);
+  if (key === 'update') {
+    if (await setStatus(id, 'In Progress', true) === false) { unlockTask(id, key); realtimePage(); }
+    return;
+  }
   realtimePage();
+}
+async function taskStatus(id, key, status, btn) {          // Put On Hold / Mark Resolved
+  if (!lockTask(id, key, btn)) return;
+  if (await setStatus(id, status) === false) { unlockTask(id, key); realtimePage(); }
 }
 async function setStatus(id, status, counted) {
   if (!counted) sim.steps++;
   const { error } = await supabaseClient.from('reports').update({ status }).eq('id', id);
-  if (error) return alert(error.message);
+  if (error) { alert(error.message); return false; }
   await loadReports(); realtimePage();
+  return true;
 }
 async function addComplaint() {
   const area = $('cArea').value.trim();
@@ -794,7 +848,7 @@ function viewFromDash(id) { selectedManage = id; page = 'manage'; manageView = '
 function activePage() {
   if (!isAdmin()) return openApp('dashboard');
   const supply = (c, l) => { const p = avgPct(c), s = supplyState(p); return `<div class="supply ${c === 'Water' ? 'w' : 'el'}"><span class="supply-ico">${c === 'Water' ? AI.water : AI.elec}</span>
-    <div><h3>${l}<br>Overall Status</h3><div class="supply-val"><b>${p}%</b><em class="tag ${s[0]}">${s[1]}</em></div></div></div>`; };
+    <div><h3>${l}<br>Overall Status</h3><div class="supply-val"><b data-to="${p}">${p}%</b><em class="tag ${s[0]}">${s[1]}</em></div></div></div>`; };
   $('main').innerHTML = apanel('', ahead(AI.home, 'View Active Water and Electricity Activity', 'Current situation across all barangays.') +
     `<div class="grid two">${supply('Water', 'Water Supply')}${supply('Electricity', 'Electricity Supply')}</div>
     <div class="grid act mt">
@@ -805,6 +859,21 @@ function activePage() {
       <div class="mapwrap"><div id="statusMap" class="mapbox big"></div><span class="livechip"><i class="sd g"></i>Live Map</span>${legend}</div>
     </div><p class="footer-note">Percentages are estimates: each open report lowers that barangay's utility by 25%.</p>`);
   drawStatusMap('statusMap');
+  countUp();
+}
+
+// numbers on the two supply cards count up from 0 when the page opens
+function countUp() {
+  if (window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  document.querySelectorAll('.supply-val b[data-to]').forEach(el => {
+    const to = Number(el.dataset.to), t0 = performance.now(), dur = 1100;
+    const step = t => {
+      const k = Math.min(1, (t - t0) / dur);
+      el.textContent = (to * (1 - Math.pow(1 - k, 3))).toFixed(1) + '%';
+      if (k < 1 && document.body.contains(el)) requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
+  });
 }
 
 function setManageFilter(f) { manageFilter = f; managePg = 1; managePage(); }
