@@ -1,0 +1,52 @@
+/* Clickable admin cards + report history inside the Active Reports panel.
+   Uses the same look as the Active Reports rows. Load AFTER the other css files. */
+.app.admin .stat.ah-card { cursor: pointer; }
+.app.admin .stat.ah-card:focus-visible { outline: 2px solid #8bb0ff; outline-offset: 3px; }
+.app.admin .stat.ah-card.ah-on { outline: 2px solid #8bb0ff; box-shadow: 0 0 0 4px rgba(139,176,255,.25); }
+
+@keyframes ahiRow { from { opacity: 0; transform: translateY(8px) } to { opacity: 1; transform: none } }
+
+/* back button in the panel header */
+.ahi-back { margin-left: auto; padding: 6px 14px; border-radius: 999px; font-size: 12px; font-weight: 700; cursor: pointer; white-space: nowrap;
+  color: #dbe6ff; background: rgba(255,255,255,.1); border: 1px solid rgba(255,255,255,.22); transition: background .2s; }
+.ahi-back:hover { background: rgba(255,255,255,.2); }
+
+/* Water / Power filter tabs */
+.ahi-tabs { display: flex; flex-wrap: wrap; gap: 8px; margin: 2px 0 12px; }
+.ahi-tab { display: inline-flex; align-items: center; gap: 7px; padding: 6px 14px; border-radius: 999px; font-size: 12px; font-weight: 700; cursor: pointer;
+  color: #dbe6ff; background: rgba(255,255,255,.08); border: 1px solid rgba(255,255,255,.18); transition: background .2s, transform .2s; }
+.ahi-tab:hover { transform: translateY(-1px); background: rgba(255,255,255,.15); }
+.ahi-tab span:not(.ic) { padding: 1px 7px; border-radius: 999px; font-size: 11px; background: rgba(255,255,255,.14); }
+.ahi-tab.on { color: #fff; border-color: transparent; background: #2f6bff; }
+
+/* list (rows reuse the .arow look from Active Reports) */
+.ahi-list { max-height: 430px; overflow-y: auto; scrollbar-width: thin; scrollbar-color: #5b7be0 transparent; display: flex; flex-direction: column; gap: 10px; }
+.ahi-item { animation: ahiRow .35s both; }
+.ahi-item[hidden] { display: none; }
+.ahi-item > summary.arow { display: flex !important; align-items: center; justify-content: flex-start !important; gap: 14px;
+  width: 100%; cursor: pointer; list-style: none; text-align: left; grid-template-columns: none; }
+.ahi-item > summary.arow::-webkit-details-marker { display: none; }
+.ahi-item > summary.arow > .ci { flex: 0 0 auto; margin: 0; }
+.ahi-item > summary.arow > span:not(.ci) { flex: 1 1 auto; min-width: 0; width: auto; margin: 0; text-align: left; display: block; }
+.ahi-item > summary.arow > span:not(.ci) small { display: block; line-height: 1.4; }
+.ahi-item > summary.arow > .pill { flex: 0 0 auto; margin: 0; }
+.ahi-arrow { flex: 0 0 8px; width: 8px; height: 8px; margin-left: 0; border-right: 2px solid #8fa6e8; border-bottom: 2px solid #8fa6e8; transform: rotate(-45deg); transition: transform .25s; }
+.ahi-item[open] .ahi-arrow { transform: rotate(45deg); }
+
+/* history (opens under the row) */
+.ahi-body { margin: 6px 0 0; padding: 12px 18px 16px 56px; font-size: 12px; border-radius: 14px; color: #b9c8f5;
+  background: rgba(255,255,255,.05); border: 1px solid rgba(255,255,255,.1); }
+.ahi-body p { margin: 0; }
+.ahi-body p b { color: #fff; }
+.ahi-body ol { list-style: none; margin: 12px 0 0 4px; padding: 0; }
+.ahi-body li { position: relative; padding: 0 0 14px 20px; border-left: 2px solid rgba(255,255,255,.18); }
+.ahi-body li:last-child { border-left-color: transparent; padding-bottom: 4px; }
+.ahi-body li::before { content: ""; position: absolute; left: -7px; top: 2px; width: 8px; height: 8px; border-radius: 50%; background: #0f1a5c; border: 2px solid #5b9bff; box-shadow: 0 0 0 4px rgba(91,155,255,.18); }
+.ahi-body li b { display: block; color: #fff; font-size: 13px; }
+.ahi-body li small { color: #9db0ec; }
+.ahi-open { margin-top: 8px; padding: 8px 20px; border: 0; border-radius: 999px; background: #2f6bff; color: #fff; font-size: 12px; font-weight: 700; cursor: pointer; transition: transform .2s, box-shadow .2s; }
+.ahi-open:hover { transform: translateY(-1px); box-shadow: 0 6px 16px rgba(47,107,255,.45); }
+.ahi-none { padding: 26px; text-align: center; color: #9db0ec; }
+
+@media (max-width: 520px) { .ahi-body { padding-left: 16px; } .ahi-arrow { display: none; } .ahi-back { font-size: 11px; padding: 5px 10px; } }
+@media (prefers-reduced-motion: reduce) { .ahi-item { animation: none !important; } }
